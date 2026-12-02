@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>GoldWeb — Fidonet Editor</title>
   <link rel="manifest" href="/manifest.json" />
+  <link rel="preconnect" href="https://googleapis.com" />
+  <link href="https://googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=PT+Mono&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/style.css" />
   <meta name="theme-color" content="#1c2541" />
 </head>
 <body>
 <header>
-  <div class="brand">GoldWeb <span id="userAddr" style="color:var(--cyan);font-size:12px;"></span></div>
+  <div class="brand">GoldWeb <span id="userAddr" style="color:var(--cyan);"></span></div>
   <div class="nav-tabs" id="mainNav" style="display:none;">
     <button id="tabAreas" class="active" onclick="switchTab('areas')">Эхи</button>
     <button id="tabNetmail" onclick="switchTab('netmail')">Нетмейл</button>
@@ -19,6 +21,7 @@
     <button id="tabUsers" class="hidden" onclick="switchTab('users')">Пойнты</button>
   </div>
   <div style="display:flex;gap:6px;align-items:center;">
+    <button onclick="toggleFontPanel()">Aa Шрифт</button>
     <button id="btnSyncOffline" style="display:none;" onclick="syncAllOffline()">↓ Офлайн-кэш</button>
     <span id="netStatus" class="status-pill online">● Online</span>
     <button id="btnLogout" style="display:none;" onclick="logout()">Выход</button>
@@ -26,18 +29,50 @@
 </header>
 
 <main>
+  <div id="fontPanel" class="card hidden" style="border-left:3px solid var(--gold);margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <b style="color:var(--gold);">Настройка шрифта</b>
+      <button onclick="toggleFontPanel()">✕ Закрыть</button>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+      <label>Гарнитура:
+        <select id="cfgFontFamily" onchange="saveFontSettings()" style="width:auto;margin:0 0 0 4px;">
+          <option value="gothic">Gothic Tall (высокий узкий)</option>
+          <option value="ptmono">PT Mono (классический DOS)</option>
+          <option value="ibm">IBM Plex Mono (чёткий)</option>
+          <option value="system">Системный Monospace</option>
+        </select>
+      </label>
+      <label>Размер:
+        <select id="cfgFontSize" onchange="saveFontSettings()" style="width:auto;margin:0 0 0 4px;">
+          <option value="14">14 px</option>
+          <option value="16">16 px</option>
+          <option value="18" selected>18 px</option>
+          <option value="20">20 px</option>
+          <option value="22">22 px</option>
+        </select>
+      </label>
+      <label>Интервал:
+        <select id="cfgFontTall" onchange="saveFontSettings()" style="width:auto;margin:0 0 0 4px;">
+          <option value="1">Обычный (1.0)</option>
+          <option value="1.15" selected>Высокий (1.15)</option>
+          <option value="1.3">Просторный (1.3)</option>
+        </select>
+      </label>
+    </div>
+  </div>
   <div id="loginView" class="card">
     <h3 style="color:var(--gold);margin-top:0;">Вход в GoldWeb FTN</h3>
     <input id="loginUser" placeholder="Логин (например, YOUR_USER)" autocomplete="username" onkeydown="if(event.key==='Enter')doLogin()" />
     <input id="loginPass" type="password" placeholder="Пароль" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()" />
     <button class="primary" style="width:100%;" onclick="doLogin()">Войти</button>
-    <div id="loginErr" style="color:var(--red);margin-top:8px;font-size:13px;"></div>
+    <div id="loginErr" style="color:var(--red);margin-top:8px;"></div>
   </div>
 
   <div id="areasView" class="hidden">
     <div class="toolbar">
       <input id="areaFilter" placeholder="Фильтр эх..." style="margin:0;flex:1;" oninput="renderAreas()" />
-      <label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
         <input type="checkbox" id="onlyUnread" style="width:auto;margin:0;" onchange="renderAreas()" /> Только непрочитанные
       </label>
     </div>
@@ -49,6 +84,7 @@
       <button onclick="switchTab('areas')">← Назад к эхам (Esc)</button>
       <span id="currentAreaTitle" style="color:var(--gold);font-weight:bold;"></span>
       <button class="primary" onclick="openComposer('echo')">+ Написать (Ins)</button>
+      <button onclick="openArea(currentArea.id)">↻ Обновить</button>
       <button onclick="markAllAreaRead()">Отметить все прочитанными</button>
     </div>
     <div id="msgsList" class="card" style="padding:0;"></div>
@@ -60,7 +96,7 @@
       <button onclick="navMsg(-1)">← Пред (P)</button>
       <button onclick="navMsg(1)">След (N) →</button>
       <button class="primary" onclick="replyCurrent()">Ответить (R)</button>
-      <button onclick="toggleKludges()">Кладжи (K)</button>
+      <button onclick="toggleKludges()">Кладжы (K)</button>
     </div>
     <div id="readContainer"></div>
   </div>
@@ -73,7 +109,7 @@
       </div>
       <input id="compToName" placeholder="Кому (All или имя)" />
       <input id="compSubj" placeholder="Тема сообщения" />
-      <textarea id="compText" rows="12" placeholder="Текст сообщения..."></textarea>
+      <textarea id="compText" rows="10" placeholder="Текст сообщения..."></textarea>
       <div class="toolbar">
         <button class="primary" onclick="submitMessage()">Отправить</button>
         <button onclick="cancelCompose()">Отмена</button>
@@ -84,20 +120,45 @@
   <div id="netmailView" class="hidden">
     <div class="toolbar">
       <button class="primary" onclick="openComposer('netmail')">+ Новое письмо (Netmail)</button>
-      <button onclick="loadNetmail()">Обновить</button>
+      <button onclick="loadNetmail()">↻ Обновить</button>
     </div>
     <div id="netmailList" class="card" style="padding:0;"></div>
   </div>
-
   <div id="areafixView" class="hidden">
+    <div class="card" style="border-left:3px solid var(--cyan);line-height:1.45;">
+      <b style="color:var(--gold);">Памятка для веб-поинтов:</b><br/>
+      • Читать все эхи на узле через GoldWeb можно сразу, но <b>подписка (<code>+ИМЯ.ЭХИ</code>) нужна, чтобы тоссер jNode разрешал вам писать в эту эху</b>.<br/>
+      • Пока вы работаете только через браузер, держите включённым <b>Web-режим</b> ниже (<code>nooutbound=true</code> в <code>linkoptions</code> PostgreSQL), чтобы узел не копил невостребованные пакеты в <code>echomailawait</code>.
+      <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--cyan);font-weight:bold;">
+          <input type="checkbox" id="webModeToggle" style="width:auto;margin:0;" onchange="toggleMyWebMode()" />
+          Web-режим (nooutbound=true: не копить пакеты на сервере)
+        </label>
+      </div>
+    </div>
+
     <div class="card">
-      <h3 style="color:var(--gold);margin-top:0;">Управление подписками (AreaFix)</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <h3 style="color:var(--gold);margin:0;">Подписки на эхи <span id="afSubStats" style="color:var(--cyan);"></span></h3>
+        <button onclick="loadAfAreas()">↻ Обновить список</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <input id="afAreaFilter" placeholder="Поиск эхи по названию или описанию..." style="margin:0;flex:1;" oninput="renderAfAreas()" />
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+          <input type="checkbox" id="afOnlySub" style="width:auto;margin:0;" onchange="renderAfAreas()" /> Только подписанные
+        </label>
+      </div>
+      <div id="afAreasList" style="max-height:400px;overflow-y:auto;border:1px solid var(--border);"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="color:var(--gold);margin-top:0;">Команды роботу AreaFix</h3>
       <select id="afLinkSelect" onchange="onAfLinkChange()"></select>
       <input id="afRobot" value="AreaFix" placeholder="Имя робота" />
       <input id="afPassword" placeholder="Пароль AreaFix" />
-      <textarea id="afCommands" rows="6" placeholder="%LIST&#10;%QUERY&#10;%+RU.LINUX"></textarea>
+      <textarea id="afCommands" rows="3" style="min-height:76px !important;height:76px !important;" placeholder="%LIST&#10;%QUERY&#10;+RU.LINUX"></textarea>
       <div class="toolbar">
-        <button class="primary" onclick="sendAreafix()">Отправить команду AreaFix</button>
+        <button class="primary" onclick="sendAreafix()">Отправить команду</button>
         <button onclick="document.getElementById('afCommands').value='%LIST'">%LIST</button>
         <button onclick="document.getElementById('afCommands').value='%QUERY'">%QUERY</button>
       </div>
@@ -114,12 +175,31 @@
       <h3 style="color:var(--gold);margin-top:0;">Добавить пойнта</h3>
       <input id="uLogin" placeholder="Логин" />
       <input id="uPass" placeholder="Пароль" />
-      <input id="uAddr" placeholder="FTN-адрес (2:50/701.1)" />
+      <input id="uAddr" placeholder="FTN-адрес (2:50/701.3)" />
       <input id="uName" placeholder="Имя в Fido" />
       <input id="uOrigin" placeholder="Origin строка" />
+      <div style="display:flex;gap:8px;">
+        <input id="uLevel" type="number" placeholder="Level (например, 0 или 700)" style="flex:1;" />
+        <input id="uGroups" placeholder="Groups через пробел (например, 7 S N)" style="flex:2;" />
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;margin:8px 0;cursor:pointer;">
+        <input type="checkbox" id="uNoOutbound" checked style="width:auto;margin:0;" />
+        Web-режим по умолчанию (nooutbound=true)
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;margin:8px 0;cursor:pointer;color:var(--gold);">
+        <input type="checkbox" id="uIsAdmin" style="width:auto;margin:0;" />
+        Права администратора / сисопа (is_admin)
+      </label>
       <button class="primary" onclick="createUser()">Создать аккаунт</button>
     </div>
     <div id="usersList" class="card"></div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="color:var(--gold);margin:0;">Журнал аудита (goldweb.log)</h3>
+        <button onclick="loadAudit()">↻ Обновить лог</button>
+      </div>
+      <pre id="auditLogBox" style="max-height:240px;overflow:auto;background:#0b1021;padding:8px;border:1px solid var(--border);margin:0;white-space:pre-wrap;"></pre>
+    </div>
   </div>
 </main>
 

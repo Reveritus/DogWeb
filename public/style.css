@@ -51,3 +51,19 @@ footer {
   font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap;
 }
 #loginView { max-width: 380px; margin: 60px auto; }
+
+:root {
+  --gw-font: "Share Tech Mono", "PT Mono", monospace;
+  --gw-size: 18px;
+  --gw-tall: 1.15;
+}
+body, input, textarea, select, button, pre, .msg-body, .msg-subj, .area-name {
+  font-family: var(--gw-font) !important;
+  font-size: var(--gw-size) !important;
+}
+.msg-body, textarea {
+  line-height: calc(1.38 * var(--gw-tall)) !important;
+}
+.area-desc, .msg-header, header, footer {
+  font-size: calc(var(--gw-size) * 0.85) !important;
+}
