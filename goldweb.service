@@ -1,13 +1,13 @@
 [Unit]
-Description=DogWeb
+Description=GoldWeb Fidonet PWA Editor
 After=network.target postgresql.service jnode.service
 
 [Service]
 Type=simple
-User=user
-Group=user
-WorkingDirectory=/home/user/goldweb
-ExecStart=/usr/bin/node /home/user/goldweb/server.js
+User=codyle
+Group=codyle
+WorkingDirectory=/home/codyle/goldweb
+ExecStart=/usr/bin/node /home/codyle/goldweb/server.js
 Restart=on-failure
 RestartSec=5
 
