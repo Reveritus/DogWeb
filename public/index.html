@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>GoldWeb — Fidonet Editor</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/style.css" />
+  <meta name="theme-color" content="#1c2541" />
+</head>
+<body>
+<header>
+  <div class="brand">GoldWeb <span id="userAddr" style="color:var(--cyan);font-size:12px;"></span></div>
+  <div class="nav-tabs" id="mainNav" style="display:none;">
+    <button id="tabAreas" class="active" onclick="switchTab('areas')">Эхи</button>
+    <button id="tabNetmail" onclick="switchTab('netmail')">Нетмейл</button>
+    <button id="tabAreafix" onclick="switchTab('areafix')">AreaFix</button>
+    <button id="tabOutbox" onclick="switchTab('outbox')">Очередь (<span id="outboxCount">0</span>)</button>
+    <button id="tabUsers" class="hidden" onclick="switchTab('users')">Пойнты</button>
+  </div>
+  <div style="display:flex;gap:6px;align-items:center;">
+    <button id="btnSyncOffline" style="display:none;" onclick="syncAllOffline()">↓ Офлайн-кэш</button>
+    <span id="netStatus" class="status-pill online">● Online</span>
+    <button id="btnLogout" style="display:none;" onclick="logout()">Выход</button>
+  </div>
+</header>
+
+<main>
+  <div id="loginView" class="card">
+    <h3 style="color:var(--gold);margin-top:0;">Вход в GoldWeb FTN</h3>
+    <input id="loginUser" placeholder="Логин (например, YOUR_USER)" autocomplete="username" onkeydown="if(event.key==='Enter')doLogin()" />
+    <input id="loginPass" type="password" placeholder="Пароль" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()" />
+    <button class="primary" style="width:100%;" onclick="doLogin()">Войти</button>
+    <div id="loginErr" style="color:var(--red);margin-top:8px;font-size:13px;"></div>
+  </div>
+
+  <div id="areasView" class="hidden">
+    <div class="toolbar">
+      <input id="areaFilter" placeholder="Фильтр эх..." style="margin:0;flex:1;" oninput="renderAreas()" />
+      <label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;">
+        <input type="checkbox" id="onlyUnread" style="width:auto;margin:0;" onchange="renderAreas()" /> Только непрочитанные
+      </label>
+    </div>
+    <div id="areasList" class="card" style="padding:0;"></div>
+  </div>
+
+  <div id="areaMsgsView" class="hidden">
+    <div class="toolbar">
+      <button onclick="switchTab('areas')">← Назад к эхам (Esc)</button>
+      <span id="currentAreaTitle" style="color:var(--gold);font-weight:bold;"></span>
+      <button class="primary" onclick="openComposer('echo')">+ Написать (Ins)</button>
+      <button onclick="markAllAreaRead()">Отметить все прочитанными</button>
+    </div>
+    <div id="msgsList" class="card" style="padding:0;"></div>
+  </div>
+
+  <div id="readView" class="hidden">
+    <div class="toolbar">
+      <button onclick="backFromRead()">← Список (Esc)</button>
+      <button onclick="navMsg(-1)">← Пред (P)</button>
+      <button onclick="navMsg(1)">След (N) →</button>
+      <button class="primary" onclick="replyCurrent()">Ответить (R)</button>
+      <button onclick="toggleKludges()">Кладжи (K)</button>
+    </div>
+    <div id="readContainer"></div>
+  </div>
+
+  <div id="composeView" class="hidden">
+    <div class="card">
+      <h3 id="composeTitle" style="color:var(--gold);margin-top:0;">Новое сообщение</h3>
+      <div id="composeNetmailFields" class="hidden">
+        <input id="compToAddr" placeholder="FTN-адрес получателя (например, 2:50/700)" />
+      </div>
+      <input id="compToName" placeholder="Кому (All или имя)" />
+      <input id="compSubj" placeholder="Тема сообщения" />
+      <textarea id="compText" rows="12" placeholder="Текст сообщения..."></textarea>
+      <div class="toolbar">
+        <button class="primary" onclick="submitMessage()">Отправить</button>
+        <button onclick="cancelCompose()">Отмена</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="netmailView" class="hidden">
+    <div class="toolbar">
+      <button class="primary" onclick="openComposer('netmail')">+ Новое письмо (Netmail)</button>
+      <button onclick="loadNetmail()">Обновить</button>
+    </div>
+    <div id="netmailList" class="card" style="padding:0;"></div>
+  </div>
+
+  <div id="areafixView" class="hidden">
+    <div class="card">
+      <h3 style="color:var(--gold);margin-top:0;">Управление подписками (AreaFix)</h3>
+      <select id="afLinkSelect" onchange="onAfLinkChange()"></select>
+      <input id="afRobot" value="AreaFix" placeholder="Имя робота" />
+      <input id="afPassword" placeholder="Пароль AreaFix" />
+      <textarea id="afCommands" rows="6" placeholder="%LIST&#10;%QUERY&#10;%+RU.LINUX"></textarea>
+      <div class="toolbar">
+        <button class="primary" onclick="sendAreafix()">Отправить команду AreaFix</button>
+        <button onclick="document.getElementById('afCommands').value='%LIST'">%LIST</button>
+        <button onclick="document.getElementById('afCommands').value='%QUERY'">%QUERY</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="outboxView" class="hidden">
+    <div class="toolbar"><button class="primary" onclick="flushOutbox()">Отправить очередь сейчас</button></div>
+    <div id="outboxList" class="card">Очередь пуста.</div>
+  </div>
+
+  <div id="usersView" class="hidden">
+    <div class="card">
+      <h3 style="color:var(--gold);margin-top:0;">Добавить пойнта</h3>
+      <input id="uLogin" placeholder="Логин" />
+      <input id="uPass" placeholder="Пароль" />
+      <input id="uAddr" placeholder="FTN-адрес (2:50/701.1)" />
+      <input id="uName" placeholder="Имя в Fido" />
+      <input id="uOrigin" placeholder="Origin строка" />
+      <button class="primary" onclick="createUser()">Создать аккаунт</button>
+    </div>
+    <div id="usersList" class="card"></div>
+  </div>
+</main>
+
+<footer>
+  <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — кладжи, Esc — назад</span>
+  <span id="syncStatus">Готов</span>
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>
