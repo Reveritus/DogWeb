@@ -33,6 +33,14 @@ const pool = new Pool({
 const NODE_ADDR = process.env.FTN_ADDRESS || '2:50/701';
 const INBOUND_DIR = process.env.JNODE_INBOUND || '/home/jnode/inbound';
 const sessions = new Map();
+const AUDIT_LOG = path.join(__dirname, 'goldweb.log');
+function writeAudit(user, action, details) {
+  const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  const line = `[${ts}] user=${user.username} ftn=${user.ftn_address} action=${action} ${details}\n`;
+  fs.appendFile(AUDIT_LOG, line, () => {});
+}
+
+
 
 function hashPassword(pwd) {
   return crypto.createHash('sha256').update(String(pwd)).digest('hex');
@@ -59,6 +67,22 @@ function formatFtnDate(d) {
   const mm = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
   return dd + ' ' + mon + ' ' + yy + '  ' + hh + ':' + mm + ':' + ss;
+}
+
+function encodeCp866(str) {
+  const s = String(str || "");
+  const out = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) out.push(c);
+    else if (c >= 0x0410 && c <= 0x043f) out.push(c - 0x0410 + 0x80); // А..п
+    else if (c >= 0x0440 && c <= 0x044f) out.push(c - 0x0440 + 0xe0); // р..я
+    else if (c === 0x0401) out.push(0xf0); // Ё
+    else if (c === 0x0451) out.push(0xf1); // ё
+    else if (c === 0x2116) out.push(0xfc); // №
+    else out.push(0x3f); // ?
+  }
+  return Buffer.from(out);
 }
 
 function buildPktBuffer(opts) {
@@ -109,12 +133,12 @@ function buildPktBuffer(opts) {
   Buffer.from(formatFtnDate(now), 'ascii').copy(dateBuf, 0);
 
   const nul = Buffer.from([0]);
-  const toBuf = Buffer.concat([Buffer.from(String(opts.toName).slice(0, 35), 'utf8'), nul]);
-  const fromBuf = Buffer.concat([Buffer.from(String(opts.fromName).slice(0, 35), 'utf8'), nul]);
-  const subjBuf = Buffer.concat([Buffer.from(String(opts.subject).slice(0, 71), 'utf8'), nul]);
+  const toBuf = Buffer.concat([encodeCp866(String(opts.toName).slice(0, 35)), nul]);
+  const fromBuf = Buffer.concat([encodeCp866(String(opts.fromName).slice(0, 35)), nul]);
+  const subjBuf = Buffer.concat([encodeCp866(String(opts.subject).slice(0, 71)), nul]);
 
   const normalizedBody = String(opts.text).replace(/\r\n/g, '\r').replace(/\n/g, '\r');
-  const bodyBuf = Buffer.concat([Buffer.from(normalizedBody, 'utf8'), nul]);
+  const bodyBuf = Buffer.concat([encodeCp866(normalizedBody), nul]);
   const endBuf = Buffer.from([0, 0]);
 
   return Buffer.concat([hdr, msgHdr, dateBuf, toBuf, fromBuf, subjBuf, bodyBuf, endBuf]);
@@ -140,6 +164,7 @@ async function initDb() {
     'ftn_name VARCHAR(128) NOT NULL,' +
     'origin VARCHAR(255) NOT NULL,' +
     'is_admin BOOLEAN NOT NULL DEFAULT FALSE,' +
+    'post_ftn_address VARCHAR(64),' +
     'created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW()) * 1000' +
     ');'
   );
@@ -171,6 +196,10 @@ async function initDb() {
   }
 }
 
+function getPostAddr(user) {
+  return (user && user.post_ftn_address && user.post_ftn_address.trim()) ? user.post_ftn_address.trim() : user.ftn_address;
+}
+
 function authMiddleware(req, res, next) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const user = sessions.get(token);
@@ -194,6 +223,7 @@ app.post('/api/login', async (req, res) => {
       ftn_address: u.ftn_address,
       ftn_name: u.ftn_name,
       origin: u.origin,
+      post_ftn_address: u.post_ftn_address || '',
       is_admin: u.is_admin
     };
     sessions.set(token, userPayload);
@@ -280,20 +310,21 @@ app.post('/api/areas/:id/messages', authMiddleware, async (req, res) => {
 
     if (!bodyText) return res.status(400).json({ error: 'Пустой текст сообщения' });
 
-const linkQ = await pool.query('SELECT pkt_password FROM links WHERE ftn_address = $1', [req.user.ftn_address]);
+const postAddr = getPostAddr(req.user);
+const linkQ = await pool.query('SELECT pkt_password FROM links WHERE ftn_address = $1', [postAddr]);
 const pktPassword = (linkQ.rows.at(0) && linkQ.rows.at(0).pkt_password) || '';
 const msgSerial = crypto.randomBytes(4).toString('hex');
-const msgid = req.user.ftn_address + ' ' + msgSerial;
+const msgid = postAddr + ' ' + msgSerial;
 const kludges = [
 'AREA:' + areaName,
 '\x01MSGID: ' + msgid,
 replyToMsgid ? ('\x01REPLY: ' + replyToMsgid) : null,
-'\x01CHRS: UTF-8 4',
+'\x01CHRS: IBMPC 2',
 '\x01PID: GoldWeb 1.0'
 ].filter(Boolean).join('\r');
-const fullText = kludges + '\r' + bodyText + '\r--- GoldWeb/jNode\r * Origin: ' + req.user.origin + ' (' + req.user.ftn_address + ')\r';
+const fullText = kludges + '\r' + bodyText + '\r--- GoldWeb/jNode\r * Origin: ' + String(req.user.origin || req.user.ftn_name).replace(/\s*\(\d+:\d+\/\d+(?:\.\d+)?\)\s*$/, '') + ' (' + postAddr + ')\r';
 const pktBuf = buildPktBuffer({
-fromAddr: req.user.ftn_address,
+fromAddr: postAddr,
 toAddr: NODE_ADDR,
 fromName: req.user.ftn_name,
 toName: toName,
@@ -311,10 +342,11 @@ res.status(500).json({ error: e.message });
 app.get('/api/netmail', authMiddleware, async (req, res) => {
 try {
 const addr = req.user.ftn_address;
+const postAddr = getPostAddr(req.user);
 const q = await pool.query(
 'SELECT id, from_name, to_name, from_address, to_address, subject, text, date, send, attr ' +
-'FROM netmail WHERE from_address = $1 OR to_address = $1 ORDER BY id DESC LIMIT 200',
-[addr]
+'FROM netmail WHERE from_address IN ($1, $2) OR to_address IN ($1, $2) ORDER BY id DESC LIMIT 200',
+[addr, postAddr]
 );
 res.json(q.rows);
 } catch (e) {
@@ -330,22 +362,23 @@ const bodyText = String(req.body.text || '').trim();
 if (!toName || !toAddr || !bodyText) {
 return res.status(400).json({ error: 'Заполните получателя, FTN-адрес и текст' });
 }
-const orig = parseFtn(req.user.ftn_address);
+const postAddr = getPostAddr(req.user);
+const orig = parseFtn(postAddr);
 const dest = parseFtn(toAddr);
-const linkQ = await pool.query('SELECT pkt_password FROM links WHERE ftn_address = $1', [req.user.ftn_address]);
+const linkQ = await pool.query('SELECT pkt_password FROM links WHERE ftn_address = $1', [postAddr]);
 const pktPassword = (linkQ.rows.at(0) && linkQ.rows.at(0).pkt_password) || '';
 const msgSerial = crypto.randomBytes(4).toString('hex');
 const kludges = [
 '\x01INTL ' + dest.zone + ':' + dest.net + '/' + dest.node + ' ' + orig.zone + ':' + orig.net + '/' + orig.node,
 orig.point ? ('\x01FMPT ' + orig.point) : null,
 dest.point ? ('\x01TOPT ' + dest.point) : null,
-'\x01MSGID: ' + req.user.ftn_address + ' ' + msgSerial,
-'\x01CHRS: UTF-8 4',
+'\x01MSGID: ' + postAddr + ' ' + msgSerial,
+'\x01CHRS: IBMPC 2',
 '\x01PID: GoldWeb 1.0'
 ].filter(Boolean).join('\r');
 const fullText = kludges + '\r' + bodyText + '\r--- GoldWeb/jNode\r';
 const pktBuf = buildPktBuffer({
-fromAddr: req.user.ftn_address,
+fromAddr: postAddr,
 toAddr: NODE_ADDR,
 fromName: req.user.ftn_name,
 toName: toName,
@@ -361,23 +394,113 @@ res.status(500).json({ error: e.message });
 }
 });
 app.get('/api/areafix/links', authMiddleware, async (req, res) => {
-try {
-if (req.user.is_admin) {
-const q = await pool.query('SELECT id, station_name, ftn_address, password FROM links ORDER BY ftn_address');
-return res.json(q.rows);
-}
-const q = await pool.query('SELECT id, station_name, ftn_address, password FROM links WHERE ftn_address = $1', [req.user.ftn_address]);
-const row = q.rows.at(0);
-res.json([{
-id: 0,
-station_name: process.env.FTN_ORIGIN || 'Uplink Node',
-ftn_address: NODE_ADDR,
-password: (row && row.password) || ''
-}]);
-} catch (e) {
-res.status(500).json({ error: e.message });
-}
+  try {
+    const postAddr = getPostAddr(req.user);
+    const orig = parseFtn(postAddr);
+    const bossAddr = orig.zone + ':' + orig.net + '/' + orig.node;
+    const bossQ = await pool.query('SELECT id, station_name, ftn_address FROM links WHERE ftn_address = $1', [bossAddr]);
+    const selfQ = await pool.query('SELECT password FROM links WHERE ftn_address = $1', [postAddr]);
+    const bossRow = bossQ.rows.at(0);
+    const selfRow = selfQ.rows.at(0);
+    res.json([{
+      id: bossRow ? bossRow.id : 0,
+      station_name: (bossRow && bossRow.station_name) || process.env.FTN_ORIGIN || 'Boss Node',
+      ftn_address: bossAddr,
+      password: (selfRow && selfRow.password) || ''
+    }]);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
+
+app.get('/api/areafix/areas', authMiddleware, async (req, res) => {
+  try {
+    const targetAddr = getPostAddr(req.user);
+
+    const lq = await pool.query('SELECT id FROM links WHERE ftn_address = $1', [targetAddr]);
+    const linkRow = lq.rows.at(0);
+    if (!linkRow) return res.status(404).json({ error: 'Линк ' + targetAddr + ' не найден в links' });
+
+    const optsQ = await pool.query('SELECT name, value FROM linkoptions WHERE link_id = $1', [linkRow.id]);
+    const opts = {};
+    optsQ.rows.forEach(r => { opts[r.name] = r.value; });
+
+    const linkLevel = parseInt(opts.level || '0', 10) || 0;
+    const allowedGroups = String(opts.groups || '').trim().split(/\s+/).filter(Boolean);
+
+    const areasQ = await pool.query(
+      'SELECT a.id, a.name, a.description, a.rlevel, a.wlevel, a.grp, ' +
+      '(s.link_id IS NOT NULL) AS subscribed ' +
+      'FROM echoarea a ' +
+      'LEFT JOIN subscription s ON s.echoarea_id = a.id AND s.link_id = $1 ' +
+      'WHERE a.rlevel <= $2 ' +
+      'ORDER BY a.name ASC',
+      [linkRow.id, linkLevel]
+    );
+
+    const rows = areasQ.rows.filter(a => {
+      if (!allowedGroups.length) return true;
+      if (!a.grp) return true;
+      return allowedGroups.includes(String(a.grp).trim());
+    });
+
+    res.json({ link_addr: targetAddr, areas: rows });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/areafix/toggle', authMiddleware, async (req, res) => {
+  try {
+    const targetAddr = getPostAddr(req.user);
+    const areaName = String(req.body.area_name || '').trim().toUpperCase();
+    const subscribe = Boolean(req.body.subscribe);
+
+    const lq = await pool.query('SELECT id FROM links WHERE ftn_address = $1', [targetAddr]);
+    const linkRow = lq.rows.at(0);
+    if (!linkRow) return res.status(404).json({ error: 'Линк ' + targetAddr + ' не найден в links' });
+
+    const aq = await pool.query('SELECT id, rlevel, grp FROM echoarea WHERE UPPER(name) = $1', [areaName]);
+    const areaRow = aq.rows.at(0);
+    if (!areaRow) return res.status(404).json({ error: 'Эхоконференция ' + areaName + ' не найдена' });
+
+    if (!req.user.is_admin) {
+      const optsQ = await pool.query('SELECT name, value FROM linkoptions WHERE link_id = $1', [linkRow.id]);
+      const opts = {};
+      optsQ.rows.forEach(r => { opts[r.name] = r.value; });
+      const linkLevel = parseInt(opts.level || '0', 10) || 0;
+      const allowedGroups = String(opts.groups || '').trim().split(/\s+/).filter(Boolean);
+      if (Number(areaRow.rlevel) > linkLevel) {
+        return res.status(403).json({ error: 'Недостаточный level для подписки на ' + areaName });
+      }
+      if (allowedGroups.length && areaRow.grp && !allowedGroups.includes(String(areaRow.grp).trim())) {
+        return res.status(403).json({ error: 'Группа ' + areaRow.grp + ' недоступна для вашего линка' });
+      }
+    }
+
+    if (subscribe) {
+      await pool.query(
+        'INSERT INTO subscription (echoarea_id, link_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+        [areaRow.id, linkRow.id]
+      );
+    } else {
+      await pool.query(
+        'DELETE FROM subscription WHERE echoarea_id = $1 AND link_id = $2',
+        [areaRow.id, linkRow.id]
+      );
+      await pool.query(
+        'DELETE FROM echomailawait WHERE link_id = $2 AND echomail_id IN (SELECT id FROM echomail WHERE echoarea_id = $1)',
+        [areaRow.id, linkRow.id]
+      );
+    }
+
+    writeAudit(req.user, subscribe ? 'SUB_ADD' : 'SUB_DEL', `target=${targetAddr} area=${areaName}`);
+    res.json({ ok: true, subscribed: subscribe });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.post('/api/areafix/send', authMiddleware, async (req, res) => {
 try {
 const toAddr = String(req.body.to_address || NODE_ADDR).trim();
@@ -387,25 +510,26 @@ const robotName = String(req.body.robot || 'AreaFix').trim();
 if (!password || !commands) {
 return res.status(400).json({ error: 'Укажите пароль AreaFix и список команд' });
 }
-const orig = parseFtn(req.user.ftn_address);
+const postAddr = getPostAddr(req.user);
+const orig = parseFtn(postAddr);
 const dest = parseFtn(toAddr);
-const linkQ = await pool.query('SELECT pkt_password FROM links WHERE ftn_address = $1', [req.user.ftn_address]);
+const linkQ = await pool.query('SELECT pkt_password FROM links WHERE ftn_address = $1', [postAddr]);
 const pktPassword = (linkQ.rows.at(0) && linkQ.rows.at(0).pkt_password) || '';
 const msgSerial = crypto.randomBytes(4).toString('hex');
 const kludges = [
 '\x01INTL ' + dest.zone + ':' + dest.net + '/' + dest.node + ' ' + orig.zone + ':' + orig.net + '/' + orig.node,
 orig.point ? ('\x01FMPT ' + orig.point) : null,
 dest.point ? ('\x01TOPT ' + dest.point) : null,
-'\x01MSGID: ' + req.user.ftn_address + ' ' + msgSerial,
-'\x01CHRS: UTF-8 4',
+'\x01MSGID: ' + postAddr + ' ' + msgSerial,
+'\x01CHRS: IBMPC 2',
 '\x01PID: GoldWeb 1.0'
 ].filter(Boolean).join('\r');
 const fullText = kludges + '\r' + commands + '\r--- GoldWeb/jNode\r';
 const pktBuf = buildPktBuffer({
-fromAddr: req.user.ftn_address,
-toAddr: NODE_ADDR,
-fromName: req.user.ftn_name,
-toName: robotName,
+fromAddr: postAddr,
+      toAddr: NODE_ADDR,
+      fromName: req.user.ftn_name,
+      toName: robotName,
 subject: password,
 text: fullText,
 pktPassword: pktPassword,
@@ -418,33 +542,131 @@ res.status(500).json({ error: e.message });
 }
 });
 app.get('/api/users', authMiddleware, async (req, res) => {
-if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
-const q = await pool.query('SELECT id, username, ftn_address, ftn_name, origin, is_admin FROM goldweb_users ORDER BY id');
-res.json(q.rows);
+  if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+  const q = await pool.query(
+    "SELECT u.id, u.username, u.ftn_address, u.post_ftn_address, u.ftn_name, u.origin, u.is_admin, " +
+    "COALESCE((SELECT LOWER(lo.value) = 'true' FROM links l JOIN linkoptions lo ON lo.link_id = l.id WHERE l.ftn_address = u.ftn_address AND lo.name = 'nooutbound'), FALSE) AS nooutbound, " +
+    "COALESCE((SELECT lo.value FROM links l JOIN linkoptions lo ON lo.link_id = l.id WHERE l.ftn_address = u.ftn_address AND lo.name = 'level'), $1) AS level, " +
+    "COALESCE((SELECT lo.value FROM links l JOIN linkoptions lo ON lo.link_id = l.id WHERE l.ftn_address = u.ftn_address AND lo.name = 'groups'), $2) AS groups " +
+    "FROM goldweb_users u ORDER BY u.id",
+    [process.env.DEFAULT_LINK_LEVEL || '0', process.env.DEFAULT_LINK_GROUPS || '']
+  );
+  res.json(q.rows);
 });
+
+app.post('/api/users/:id/postaddr', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const targetId = parseInt(req.params.id, 10);
+    const postAddr = String(req.body.post_ftn_address || '').trim();
+    await pool.query('UPDATE goldweb_users SET post_ftn_address = $1 WHERE id = $2', [postAddr || null, targetId]);
+    writeAudit(req.user, 'SET_POST_ADDR', `target_user_id=${targetId} post_ftn_address="${postAddr}"`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/users/:id/admin', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const targetId = parseInt(req.params.id, 10);
+    if (targetId === req.user.id) return res.status(400).json({ error: 'Нельзя снять права администратора с самого себя' });
+    const isAdmin = Boolean(req.body.is_admin);
+    await pool.query('UPDATE goldweb_users SET is_admin = $1 WHERE id = $2', [isAdmin, targetId]);
+    writeAudit(req.user, 'SET_ADMIN', `target_user_id=${targetId} is_admin=${isAdmin}`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/users/:id/linkopts', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const targetId = parseInt(req.params.id, 10);
+    const uq = await pool.query('SELECT ftn_address FROM goldweb_users WHERE id = $1', [targetId]);
+    const uRow = uq.rows.at(0);
+    if (!uRow) return res.status(404).json({ error: 'Пользователь не найден' });
+    const lq = await pool.query('SELECT id FROM links WHERE ftn_address = $1', [uRow.ftn_address]);
+    const lRow = lq.rows.at(0);
+    if (!lRow) return res.status(404).json({ error: 'Линк ' + uRow.ftn_address + ' не найден в links' });
+
+    const levelVal = String(parseInt(req.body.level || '0', 10) || 0);
+    const groupsVal = String(req.body.groups || '').trim();
+
+    await pool.query(
+      "INSERT INTO linkoptions (link_id, name, value) VALUES ($1, 'level', $2) ON CONFLICT (link_id, name) DO UPDATE SET value = EXCLUDED.value",
+      [lRow.id, levelVal]
+    );
+    await pool.query(
+      "INSERT INTO linkoptions (link_id, name, value) VALUES ($1, 'groups', $2) ON CONFLICT (link_id, name) DO UPDATE SET value = EXCLUDED.value",
+      [lRow.id, groupsVal]
+    );
+    writeAudit(req.user, 'SET_LINKOPTS', `ftn=${uRow.ftn_address} level=${levelVal} groups="${groupsVal}"`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.post('/api/users', authMiddleware, async (req, res) => {
-try {
-if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
-const b = req.body || {};
-if (!b.username || !b.password || !b.ftn_address || !b.ftn_name) {
-return res.status(400).json({ error: 'Заполните все обязательные поля' });
-}
-await pool.query(
-'INSERT INTO goldweb_users (username, password_hash, ftn_address, ftn_name, origin, is_admin) VALUES ($1, $2, $3, $4, $5, $6)',
-[
-String(b.username).trim(),
-hashPassword(b.password),
-String(b.ftn_address).trim(),
-String(b.ftn_name).trim(),
-String(b.origin || (b.ftn_name + ' (' + b.ftn_address + ')')).trim(),
-Boolean(b.is_admin)
-]
-);
-res.json({ ok: true });
-} catch (e) {
-res.status(500).json({ error: e.message });
-}
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const b = req.body || {};
+    if (!b.username || !b.password || !b.ftn_address || !b.ftn_name) {
+      return res.status(400).json({ error: 'Заполните все обязательные поля' });
+    }
+    const ftnAddr = String(b.ftn_address).trim();
+    const ftnName = String(b.ftn_name).trim();
+    const pktPass = String(b.pkt_password || b.password).trim();
+    const noOutbound = b.nooutbound !== false;
+    const isAdmin = Boolean(b.is_admin);
+    const levelVal = String(parseInt(b.level !== undefined && b.level !== '' ? b.level : (process.env.DEFAULT_LINK_LEVEL || '0'), 10) || 0);
+    const groupsVal = String(b.groups !== undefined ? b.groups : (process.env.DEFAULT_LINK_GROUPS || '')).trim();
+
+    await pool.query(
+      'INSERT INTO goldweb_users (username, password_hash, ftn_address, ftn_name, origin, is_admin) VALUES ($1, $2, $3, $4, $5, $6)',
+      [
+        String(b.username).trim(),
+        hashPassword(b.password),
+        ftnAddr,
+        ftnName,
+        String(b.origin || (ftnName + ' (' + ftnAddr + ')')).trim(),
+        isAdmin
+      ]
+    );
+
+    const existingLink = await pool.query('SELECT id FROM links WHERE ftn_address = $1', [ftnAddr]);
+    if (existingLink.rows.length === 0) {
+      const insLink = await pool.query(
+        "INSERT INTO links (station_name, ftn_address, pkt_password, password, address) VALUES ($1, $2, $3, $4, '-') RETURNING id",
+        [ftnName, ftnAddr, pktPass, pktPass]
+      );
+      const linkId = insLink.rows[0].id;
+      const defaultOpts = [
+        ['level', levelVal],
+        ['groups', groupsVal],
+        ['ignorepktpwd', 'true'],
+        ['packechomail', 'true'],
+        ['crashechomail', 'false'],
+        ['packnetmail', 'false'],
+        ['crashnetmail', 'false'],
+        ['areafix', 'true'],
+        ['areafixpwd', pktPass],
+        ['nooutbound', noOutbound ? 'true' : 'false']
+      ];
+      for (const [optName, optVal] of defaultOpts) {
+        await pool.query('INSERT INTO linkoptions (link_id, name, value) VALUES ($1, $2, $3)', [linkId, optName, optVal]);
+      }
+    }
+    writeAudit(req.user, 'CREATE_USER', `new_user=${b.username} ftn=${ftnAddr} admin=${isAdmin} level=${levelVal} groups="${groupsVal}" nooutbound=${noOutbound}`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
+
 const PORT = parseInt(process.env.PORT || '3085', 10);
 const HOST = process.env.HOST || '127.0.0.1';
 initDb()
