@@ -42,22 +42,33 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
   <div class="nav-tabs" id="mainNav" style="display:none;">
     <button id="tabAreas" class="active" onclick="switchTab('areas')">Эхи</button>
     <button id="tabNetmail" onclick="switchTab('netmail')">Нетмейл (<span id="nmUnreadCount">0</span>)</button>
-    <button id="tabAreafix" onclick="switchTab('areafix')">AreaFix</button>
-    <button id="tabOutbox" onclick="switchTab('outbox')">Очередь <span id="outboxCount" class="hidden" style="color:var(--red);font-weight:bold;"></span></button>
     
   </div>
   <div style="display:flex;gap:6px;align-items:center;">
     
-    <button id="btnSyncOffline" style="display:none;" onclick="syncAllOffline()">Офлайн <span style="color:var(--cyan);font-weight:bold;">0</span></button>
+    <button id="tabOutbox" onclick="switchTab('outbox')">Очередь <span id="outboxCount" class="hidden" style="color:var(--red);font-weight:bold;"></span></button>
+      <button id="btnSyncOffline" style="display:none;" onclick="syncAllOffline()">Офлайн <span style="color:var(--cyan);font-weight:bold;">0</span></button>
     <span id="netStatus" class="status-pill online">● Online</span>
     
 <div id="settingsWrap" style="position:relative;display:none;">
   <button id="btnSettings" onclick="toggleSettingsMenu(event)">Настройки ▾</button>
-  <div id="settingsMenu" class="hidden" style="position:absolute;right:0;top:100%;margin-top:4px;min-width:150px;background:#0b0e14;border:1px solid var(--border,#444);z-index:100;display:flex;flex-direction:column;padding:4px;gap:4px;">
+  <div id="settingsMenu" class="hidden" style="position:absolute;right:0;top:100%;margin-top:4px;min-width:185px;background:#0b0e14;border:1px solid var(--border,#444);z-index:100;display:flex;flex-direction:column;padding:6px;gap:5px;">
+    <button id="tabAreafix" onclick="closeSettingsMenu();switchTab('areafix')" style="text-align:left;width:100%;margin:0;">Подписка</button>
+    <label onclick="event.stopPropagation()" style="display:flex;align-items:center;justify-content:space-between;padding:5px 8px;margin:0;cursor:pointer;border:1px solid var(--border,#333);border-radius:4px;background:rgba(255,255,255,0.03);">
+      <span>Только новые</span>
+      <input type="checkbox" id="globalOnlyUnread" onchange="onGlobalOnlyUnreadChange(this.checked)" style="width:16px;height:16px;margin:0;" />
+    </label>
+    <select id="globalSortSelect" onclick="event.stopPropagation()" onchange="changeGlobalSortMode(this.value)" style="width:100%;margin:0;padding:5px 8px;">
+      <option value="newest">Сначала новые</option>
+      <option value="oldest">По порядку</option>
+      <option value="date_desc">По дате</option>
+      <option value="subj">По теме</option>
+    </select>
+    <button id="btnMenuKludges" onclick="closeSettingsMenu();toggleKludges()" style="text-align:left;width:100%;margin:0;">Кладжи</button>
     <button onclick="closeSettingsMenu();switchTab('profile')" style="text-align:left;width:100%;margin:0;">Профиль</button>
     <button onclick="closeSettingsMenu();toggleFontPanel()" style="text-align:left;width:100%;margin:0;">Шрифт</button>
     <button id="tabUsers" class="hidden" onclick="closeSettingsMenu();switchTab('users')" style="text-align:left;width:100%;margin:0;">Пойнты</button>
-    <button id="btnLogout" onclick="closeSettingsMenu();logout()" style="text-align:left;width:100%;margin:0;color:var(--red,#ff5555);">Выход</button>
+    <button onclick="closeSettingsMenu();markCurrentSectionRead()" style="text-align:left;width:100%;margin:0;border-top:1px solid var(--border,#333);padding-top:6px;">Прочитать все</button>
   </div>
 </div>
   </div>
@@ -113,9 +124,6 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
   <div id="areasView" class="hidden">
     <div class="toolbar">
       <input id="areaFilter" placeholder="Фильтр эх..." style="margin:0;flex:1;" oninput="renderAreas()" />
-      <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
-        <input type="checkbox" id="onlyUnread" style="width:auto;margin:0;" onchange="renderAreas()" /> Только непрочитанные
-      </label>
     </div>
     <div id="areasList" class="card" style="padding:0;"></div>
   </div>
@@ -123,19 +131,9 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
   <div id="areaMsgsView" class="hidden">
     <div class="toolbar">
       <button onclick="switchTab('areas')">← Назад к эхам (Esc)</button>
-      <span id="currentAreaTitle" style="color:var(--gold);font-weight:bold;"></span>
+      <span id="currentAreaTitle" style="color:var(--gold);font-weight:bold;margin-left:16px;margin-right:auto;"></span>
       <button class="primary" onclick="openComposer('echo')">+ Написать (Ins)</button>
-      <button onclick="openArea(currentArea.id)">↻ Обновить</button>
-      <button onclick="markAllAreaRead()">Прочитать все</button> <button id="btnEchoThreads" class="active" onclick="toggleEchoThreadMode()">Цепочки</button>
-    <select id="echoSortSelect" onchange="changeSortMode('echo', this.value)" style="width:auto;margin:0;padding:5px 8px;">
-      <option value="newest">Сначала новые</option>
-      <option value="oldest">По порядку</option>
-      <option value="date_desc">По дате</option>
-      <option value="subj">По теме</option>
-    </select>
-    <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;white-space:nowrap;">
-      <input type="checkbox" id="echoOnlyUnread" onchange="renderAreaMsgs()" style="width:16px;height:16px;margin:0;" /> Только новые
-    </label>
+      <button onclick="openArea(currentArea.id)">↻ Обновить</button> <button id="btnEchoThreads" class="active" onclick="toggleEchoThreadMode()">Цепочки</button>
     <button id="btnEchoSelectMode" onclick="toggleEchoSelectMode()">Выбрать...</button>
     <button id="btnEchoMarkUnread" class="hidden primary" onclick="markSelectedEchoUnread()">Пометить непрочитанным (0)</button>
     </div>
@@ -147,8 +145,7 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
       <button onclick="backFromRead()">← Список (Esc)</button>
       <button onclick="navMsg(-1)">← Пред (P)</button>
       <button onclick="navMsg(1)">След (N) →</button>
-      <button class="primary" onclick="replyCurrent()">Ответить (R)</button>
-      <button onclick="toggleKludges()">Кладжи (K)</button> <button id="btnReadMarkUnread" onclick="markCurrentUnread()">Оставить новым</button>
+      <button class="primary" style="margin-left:16px !important;" onclick="replyCurrent()">Ответить (R)</button> <button id="btnReadMarkUnread" style="margin-left:auto !important;" onclick="markCurrentUnread()">Пометить новым</button>
     </div>
     <div id="readContainer"></div>
   </div>
@@ -180,18 +177,8 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
     <button id="nmTabIn" onclick="setNmFilter('in')">В<span class="hide-mob">ходящие</span></button>
     <button id="nmTabOut" onclick="setNmFilter('out')">Исх<span class="hide-mob">одящие</span></button>
     <button id="nmTabThreads" onclick="setNmFilter('threads')">Цепочки</button>
-    <select id="nmSortSelect" onchange="changeSortMode('nm', this.value)" style="width:auto;margin:0;padding:5px 8px;">
-      <option value="newest">Сначала новые</option>
-      <option value="oldest">По порядку</option>
-      <option value="date_desc">По дате</option>
-      <option value="subj">По теме</option>
-    </select>
-      <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;white-space:nowrap;">
-        <input type="checkbox" id="nmOnlyUnread" onchange="renderNetmail()" style="width:16px;height:16px;margin:0;" /> Только непрочтённые
-      </label>
       <button id="btnNmSelectMode" onclick="toggleNmSelectMode()">Выбрать...</button>
       <button id="btnNmMarkUnread" class="hidden primary" onclick="markSelectedNmUnread()">Пометить непрочитанным (0)</button>
-    <button onclick="markAllNetmailRead()">Прочитать всё</button>
       <button onclick="loadNetmail()">↻ Обновить</button>
     </div>
     <div id="netmailList" class="card" style="padding:0;"></div>
@@ -258,6 +245,9 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
         </div>
       </div>
       <div class="toolbar" style="margin-top:12px;"><button class="primary" onclick="saveProfile()">Сохранить профиль</button></div>
+      <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;">
+        <button id="btnLogout" onclick="logout()" style="width:auto;background:var(--red,#ff6b6b);color:#0a1124;font-weight:bold;border-color:var(--red,#ff6b6b);">Выход</button>
+      </div>
     </div>
   </div>
   <div id="usersView" class="hidden">
@@ -296,6 +286,6 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
 <footer>
   <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — кладжи, Esc — назад</span>
 </footer>
-<script src="/app.js?v=1796297853750"></script>
+<script src="/app.js?v=1796320268421"></script>
 </body>
 </html>
