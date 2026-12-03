@@ -298,6 +298,14 @@ app.post('/api/areas/:id/read', authMiddleware, async (req, res) => {
       'ON CONFLICT (user_id, echoarea_id) DO UPDATE SET last_id = GREATEST(goldweb_lastread.last_id, EXCLUDED.last_id)',
       [req.user.id, areaId, lastId]
     );
+    const postAddr = getPostAddr(req.user);
+    if (postAddr && postAddr !== NODE_ADDR && lastId > 0) {
+      await pool.query(
+        'DELETE FROM echomailawait WHERE link_id IN (SELECT id FROM links WHERE ftn_address = $1) ' +
+        'AND echomail_id IN (SELECT id FROM echomail WHERE echoarea_id = $2 AND id <= $3)',
+        [postAddr, areaId, lastId]
+      );
+    }
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
