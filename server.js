@@ -20,7 +20,7 @@ if (fs.existsSync(envPath)) {
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { etag: false, maxAge: 0, setHeaders: res => res.setHeader('Cache-Control', 'no-store') }));
 
 const pool = new Pool({
   host: process.env.DB_HOST || '127.0.0.1',
@@ -249,12 +249,6 @@ app.get('/api/me', authMiddleware, (req, res) => {
 app.get("/api/areas", authMiddleware, async (req, res) => {
   try {
     const postAddr = getPostAddr(req.user);
-    if (postAddr !== NODE_ADDR) {
-      const subQ = await pool.query("SELECT a.wlevel, s.link_id, COALESCE((SELECT value::int FROM linkoptions WHERE link_id = l.id AND name = 'level'), 0) AS link_level FROM echoarea a LEFT JOIN links l ON l.ftn_address = $1 LEFT JOIN subscription s ON s.echoarea_id = a.id AND s.link_id = l.id WHERE a.id = $2", [postAddr, areaId]);
-      const st = subQ.rows.at(0);
-      if (!st || !st.link_id) return res.status(403).json({ error: "Линк " + postAddr + " не подписан на " + areaName + ". Включите подписку во вкладке AreaFix." });
-      if (st.link_level < st.wlevel) return res.status(403).json({ error: "Недостаточный level (нужен wlevel " + st.wlevel + ") для записи в " + areaName });
-    }
     const q = await pool.query(
       "SELECT a.id, a.name, a.description, a.grp, a.wlevel, COALESCE(lr.last_id, 0) AS last_read_id, COUNT(m.id)::int AS total_msgs, COUNT(m.id) FILTER (WHERE m.id > COALESCE(lr.last_id, 0))::int AS unread_msgs, MAX(m.id) AS max_id, " +
       "CASE WHEN $2 = $3 THEN TRUE ELSE EXISTS(SELECT 1 FROM subscription s JOIN links l ON l.id = s.link_id WHERE s.echoarea_id = a.id AND l.ftn_address = $2) END AS can_write " +
@@ -320,6 +314,12 @@ app.post('/api/areas/:id/messages', authMiddleware, async (req, res) => {
     if (!bodyText) return res.status(400).json({ error: 'Пустой текст сообщения' });
 
 const postAddr = getPostAddr(req.user);
+    if (postAddr !== NODE_ADDR) {
+      const subQ = await pool.query("SELECT a.wlevel, s.link_id, COALESCE((SELECT value::int FROM linkoptions WHERE link_id = l.id AND name = 'level'), 0) AS link_level FROM echoarea a LEFT JOIN links l ON l.ftn_address = $1 LEFT JOIN subscription s ON s.echoarea_id = a.id AND s.link_id = l.id WHERE a.id = $2", [postAddr, areaId]);
+      const st = subQ.rows.at(0);
+      if (!st || !st.link_id) return res.status(403).json({ error: "Линк " + postAddr + " не подписан на " + areaName + ". Включите подписку во вкладке AreaFix." });
+      if (st.link_level < st.wlevel) return res.status(403).json({ error: "Недостаточный level (нужен wlevel " + st.wlevel + ") для записи в " + areaName });
+    }
 const linkQ = await pool.query('SELECT pkt_password FROM links WHERE ftn_address = $1', [postAddr]);
 const pktPassword = (linkQ.rows.at(0) && linkQ.rows.at(0).pkt_password) || '';
 const msgSerial = crypto.randomBytes(4).toString('hex');
