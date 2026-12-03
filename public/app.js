@@ -2,7 +2,13 @@ const FONT_MAP = {
   gothic: "'Lucida Console', 'Consolas', 'DejaVu Sans Mono', monospace",
   ptmono: "'Courier New', 'Courier', 'Liberation Mono', monospace",
   ibm: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
-  system: "'Georgia', 'Times New Roman', serif"
+  system: "'Georgia', 'Times New Roman', serif",
+  consolas: "'Consolas', 'Menlo', 'Monaco', 'Ubuntu Mono', monospace",
+  tahoma: "'Tahoma', 'Geneva', sans-serif",
+  verdana: "'Verdana', 'DejaVu Sans', sans-serif",
+  trebuchet: "'Trebuchet MS', 'Helvetica Neue', sans-serif",
+  palatino: "'Palatino Linotype', 'Book Antiqua', 'Palatino', serif",
+  impact: "'Arial Narrow', 'Roboto Condensed', 'Liberation Sans Narrow', sans-serif"
 };
 
 function toggleSettingsMenu(e) {
@@ -159,7 +165,7 @@ async function enterApp() {
 }
 
 function hideAllViews() {
-  ['areasView', 'areaMsgsView', 'readView', 'composeView', 'netmailView', 'areafixView', 'outboxView', 'usersView'].forEach(id => document.getElementById(id).classList.add('hidden'));
+  ['areasView', 'areaMsgsView', 'readView', 'composeView', 'netmailView', 'areafixView', 'outboxView', 'usersView', 'profileView'].forEach(id => document.getElementById(id).classList.add('hidden'));
   ['tabAreas', 'tabNetmail', 'tabAreafix', 'tabOutbox', 'tabUsers'].forEach(id => document.getElementById(id).classList.remove('active'));
 }
 
@@ -169,6 +175,7 @@ async function switchTab(tab) {
   else if (tab === 'netmail') { document.getElementById('tabNetmail').classList.add('active'); document.getElementById('netmailView').classList.remove('hidden'); await loadNetmail(); setNmFilter('in'); }
   else if (tab === 'areafix') { document.getElementById('tabAreafix').classList.add('active'); document.getElementById('areafixView').classList.remove('hidden'); await loadAreafix(); }
   else if (tab === 'outbox') { document.getElementById('tabOutbox').classList.add('active'); document.getElementById('outboxView').classList.remove('hidden'); await renderOutbox(); }
+  else if (tab === 'profile') { document.getElementById('profileView').classList.remove('hidden'); await openProfile(); }
   else if (tab === 'users') { document.getElementById('tabUsers').classList.add('active'); document.getElementById('usersView').classList.remove('hidden'); await loadUsers(); }
 }
 
@@ -261,6 +268,16 @@ function openComposer(mode, replyObj) {
   document.getElementById('composeView').classList.remove('hidden');
   const isNet = mode === 'netmail';
   document.getElementById('composeNetmailFields').classList.toggle('hidden', !isNet);
+  const fWrap = document.getElementById('composeFromWrap'), fSel = document.getElementById('compFromName');
+  const modList = (currentUser && currentUser.mod_areas) || [];
+  const isModHere = !isNet && !(currentUser && currentUser.is_demo) && currentArea && modList.includes(String(currentArea.name).toUpperCase());
+  if (fWrap && fSel) {
+    fWrap.classList.toggle('hidden', !isModHere);
+    if (isModHere) {
+      const aName = String(currentArea.name).toUpperCase();
+      fSel.innerHTML = [currentUser.ftn_name, "Moderator " + aName, "CoModerator " + aName].map(n => "<option value=\"" + esc(n) + "\">" + esc(n) + "</option>").join("");
+    }
+  }
   document.getElementById('composeTitle').textContent = isNet ? 'Новое письмо (Netmail)' : ('Новое сообщение в ' + currentArea.name);
   if (replyObj) {
     document.getElementById('compToName').value = replyObj.from_name || 'All';
@@ -282,6 +299,7 @@ async function submitMessage() {
     mode: composeMode,
     area_id: currentArea ? currentArea.id : null,
     area_name: currentArea ? currentArea.name : 'NETMAIL',
+    from_name: (!document.getElementById('composeFromWrap').classList.contains('hidden') ? document.getElementById('compFromName').value : currentUser.ftn_name),
     to_name: document.getElementById('compToName').value.trim() || 'All',
     to_address: document.getElementById('compToAddr').value.trim(),
     subject: document.getElementById('compSubj').value.trim() || '(no subject)',
@@ -292,7 +310,7 @@ async function submitMessage() {
   const postAddr = currentUser.post_ftn_address || currentUser.ftn_address;
   const mkLoc = msgid => ({
     local_id: 'loc_' + Date.now(), id: Date.now(), echoarea_id: payload.area_id,
-    from_name: currentUser.ftn_name, to_name: payload.to_name, from_ftn_addr: postAddr,
+    from_name: payload.from_name || currentUser.ftn_name, to_name: payload.to_name, from_ftn_addr: postAddr,
     date: Date.now(), subject: payload.subject, message: payload.text,
     msgid: msgid || '', is_pending: true
   });
@@ -456,7 +474,7 @@ async function loadAreafix() {
   try {
     const wm = await api('/api/webmode');
     const cb = document.getElementById('webModeToggle');
-    cb.disabled = !wm.found;
+    cb.disabled = !wm.found || Boolean(currentUser && currentUser.is_demo);
     cb.checked = Boolean(wm.nooutbound);
   } catch (e) {}
 }
@@ -495,7 +513,7 @@ function renderAfAreas() {
   const filtered = afAreasList.filter(a => (!onlySub || a.subscribed) && (!f || a.name.toLowerCase().includes(f) || (a.description || '').toLowerCase().includes(f)));
   box.innerHTML = filtered.length ? filtered.map(a =>
     '<label style="display:flex;align-items:flex-start;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);cursor:pointer;margin:0;">' +
-      '<input type="checkbox" ' + (a.subscribed ? 'checked' : '') + ' onchange="toggleAreaSub(\'' + esc(a.name) + '\', this)" style="width:18px;height:18px;margin-top:2px;cursor:pointer;" />' +
+      '<input type="checkbox" ' + (a.subscribed ? 'checked' : '') + (currentUser && currentUser.is_demo ? ' disabled' : '') + ' onchange="toggleAreaSub(\'' + esc(a.name) + '\', this)" style="width:18px;height:18px;margin-top:2px;cursor:pointer;" />' +
       '<div style="flex:1;min-width:0;"><div style="color:' + (a.subscribed ? 'var(--gold)' : 'var(--fg)') + ';font-weight:bold;">' + esc(a.name) + (a.grp ? ' <span style="color:var(--muted);">[' + esc(a.grp) + ']</span>' : '') + '</div>' +
       '<div class="area-desc">' + esc(a.description || '') + '</div></div>' +
     '</label>'
@@ -523,21 +541,51 @@ async function sendAreafix() {
   } catch (e) { alert(e.message); }
 }
 
+let adminAllAreas = [];
 async function loadUsers() {
-  const users = await api('/api/users');
-  document.getElementById('usersList').innerHTML = users.map(u =>
-    '<div style="padding:10px 0;border-bottom:1px solid var(--border);">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">' +
-        '<div><b>' + esc(u.username) + '</b> — ' + esc(u.ftn_name) + ' (' + esc(u.ftn_address) + ') ' + (u.is_admin ? '<span style="color:var(--red);font-weight:bold;">[ADMIN]</span>' : '<span style="color:var(--muted);">[Point]</span>') + ' ' + (u.nooutbound ? '<span style="color:var(--cyan);">[Web]</span>' : '<span style="color:var(--gold);">[FTN]</span>') + '</div>' +
-        '<div style="display:flex;gap:6px;"><button onclick="toggleUserWebMode(\'' + esc(u.post_ftn_address || u.ftn_address) + '\', ' + (!u.nooutbound) + ')">Режим Web/FTN</button><button onclick="toggleUserAdmin(' + u.id + ', ' + (!u.is_admin) + ')">' + (u.is_admin ? 'Снять Admin' : 'Сделать Admin') + '</button></div>' +
-      '</div>' +
-      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
-        '<span style="color:var(--muted);">Пост-адрес:</span><input id="paddr_' + u.id + '" value="' + esc(u.post_ftn_address || '') + '" placeholder="2:50/701.2" style="width:130px;margin:0;padding:4px 6px;" /><button onclick="saveUserPostAddr(' + u.id + ')">Сохранить пост-адрес</button>' +
-        '<span style="color:var(--muted);">Level:</span><input id="lvl_' + u.id + '" type="number" value="' + esc(u.level) + '" style="width:75px;margin:0;padding:4px 6px;" /><span style="color:var(--muted);">Groups:</span><input id="grp_' + u.id + '" value="' + esc(u.groups) + '" style="width:130px;margin:0;padding:4px 6px;" /><button onclick="saveUserLinkOpts(' + u.id + ')">Сохранить опции</button>' +
-      '</div>' +
-    '</div>'
-  ).join('');
+  try {
+    const users = await api('/api/users');
+    if (!adminAllAreas.length) { try { adminAllAreas = await api('/api/areas'); } catch (e) { adminAllAreas = areas || []; } }
+    document.getElementById('usersList').innerHTML = users.map(u => {
+      const roSet = new Set((u.ro_areas || ['701.LOCAL']).map(x => String(x).toUpperCase()));
+      const boxes = adminAllAreas.map(ar => {
+        const up = String(ar.name).toUpperCase();
+        return '<label style="display:inline-flex;align-items:center;gap:4px;margin:2px 8px 2px 0;font-size:0.85em;cursor:pointer;">' +
+          '<input type="checkbox" class="ro_cb_' + u.id + '" value="' + esc(up) + '" ' + (roSet.has(up) ? 'checked' : '') + ' style="width:auto;margin:0;" />' + esc(up) + '</label>';
+      }).join('');
+      return '<div style="padding:10px 0;border-bottom:1px solid var(--border);">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">' +
+          '<div><b>' + esc(u.username) + '</b> — ' + esc(u.ftn_name) + ' ' + (u.is_admin ? '<span style="color:var(--red);font-weight:bold;">[ADMIN]</span>' : '<span style="color:var(--muted);">[Point]</span>') + (u.is_demo ? ' <span style="background:var(--red);color:#fff;padding:1px 5px;font-size:0.8em;">[DEMO / БАН]</span>' : '') + '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;"><button onclick="toggleUserWebMode(\'' + esc(u.post_ftn_address || u.ftn_address) + '\', ' + (!u.nooutbound) + ')">Web/FTN</button><button onclick="toggleUserAdmin(' + u.id + ', ' + (!u.is_admin) + ')">' + (u.is_admin ? 'Снять Admin' : 'Admin') + '</button></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">' +
+          '<span style="color:var(--muted);">FTN:</span><input id="faddr_' + u.id + '" value="' + esc(u.ftn_address || '') + '" style="width:120px;margin:0;padding:4px 6px;" />' +
+          '<span style="color:var(--muted);">Пост:</span><input id="paddr_' + u.id + '" value="' + esc(u.post_ftn_address || '') + '" placeholder="2:50/701.2" style="width:120px;margin:0;padding:4px 6px;" />' +
+          '<button onclick="saveUserPostAddr(' + u.id + ')">Сохр. пост</button>' +
+          '<span style="color:var(--muted);">Lvl:</span><input id="lvl_' + u.id + '" type="number" value="' + esc(u.level) + '" style="width:60px;margin:0;padding:4px 6px;" />' +
+          '<span style="color:var(--muted);">Grp:</span><input id="grp_' + u.id + '" value="' + esc(u.groups) + '" style="width:90px;margin:0;padding:4px 6px;" />' +
+          '<button onclick="saveUserLinkOpts(' + u.id + ')">Сохр. опции</button>' +
+        '</div>' +
+        '<div style="background:rgba(255,255,255,0.03);padding:6px 8px;border:1px solid var(--border);">' +
+          '<label style="display:inline-flex;align-items:center;gap:6px;color:var(--gold);font-weight:bold;cursor:pointer;margin:0 12px 4px 0;">' +
+            '<input type="checkbox" id="demo_cb_' + u.id + '" ' + (u.is_demo ? 'checked' : '') + ' style="width:16px;height:16px;margin:0;" /> Демо-режим (бан: только отмеченные RO-эхи)' +
+          '</label>' +
+          '<button onclick="saveUserDemo(' + u.id + ')">Сохранить демо / адрес / RO</button>' +
+          '<div style="margin-top:4px;max-height:90px;overflow-y:auto;">' + boxes + '</div>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+  } catch (e) { document.getElementById('usersList').innerHTML = '<div style="color:var(--red);">Ошибка загрузки юзеров: ' + esc(e.message) + '</div>'; }
   loadAudit();
+}
+async function saveUserDemo(id) {
+  try {
+    const is_demo = document.getElementById('demo_cb_' + id).checked;
+    const ftn_address = document.getElementById('faddr_' + id).value.trim();
+    const ro_areas = [...document.querySelectorAll('.ro_cb_' + id + ':checked')].map(el => el.value);
+    await api('/api/users/' + id + '/demo', { method: 'POST', body: JSON.stringify({ is_demo, ftn_address, ro_areas }) });
+    alert('Настройки демо-режима и RO-эх сохранены!'); loadUsers();
+  } catch (e) { alert(e.message); }
 }
 
 async function saveUserPostAddr(id) { try { await api('/api/users/' + id + '/postaddr', { method: 'POST', body: JSON.stringify({ post_ftn_address: document.getElementById('paddr_' + id).value.trim() }) }); alert('Пост-адрес сохранён! Перезайдите в аккаунт.'); loadUsers(); } catch (e) { alert(e.message); } }
@@ -595,3 +643,45 @@ document.addEventListener('keydown', e => {
     }
   }, { passive: true });
 })();
+
+let profSelectedMods = new Set();
+async function openProfile() {
+  try { const me = await api("/api/me"); if (me.user) { currentUser = me.user; localStorage.setItem("gw_user", JSON.stringify(currentUser)); } } catch (e) {}
+  document.getElementById("profName").value = currentUser.ftn_name || "";
+  document.getElementById("profOrigin").value = currentUser.origin || "";
+  profSelectedMods = new Set((currentUser.mod_areas || []).map(x => String(x).toUpperCase()));
+  document.getElementById("profIsMod").checked = profSelectedMods.size > 0;
+  toggleProfModBox();
+  if (!areas.length) { try { areas = await api("/api/areas"); } catch (e) {} }
+  renderProfModAreas();
+}
+function toggleProfModBox() {
+  const isDemo = Boolean(currentUser && currentUser.is_demo);
+  const modCb = document.getElementById("profIsMod");
+  if (modCb && modCb.parentElement) modCb.parentElement.classList.toggle("hidden", isDemo);
+  if (isDemo && modCb) modCb.checked = false;
+  const on = !isDemo && modCb.checked;
+  document.getElementById("profModBox").classList.toggle("hidden", !on);
+  if (!on) profSelectedMods.clear();
+}
+function renderProfModAreas() {
+  const box = document.getElementById("profModList");
+  const f = (document.getElementById("profModFilter").value || "").trim().toLowerCase();
+  const list = (areas || []).filter(a => !f || a.name.toLowerCase().includes(f) || (a.description || "").toLowerCase().includes(f));
+  box.innerHTML = list.map(a => {
+    const up = String(a.name).toUpperCase();
+    return "<label style=\"display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer;margin:0;\">" +
+      "<input type=\"checkbox\" " + (profSelectedMods.has(up) ? "checked" : "") + " onchange=\"if(this.checked)profSelectedMods.add('" + esc(up) + "');else profSelectedMods.delete('" + esc(up) + "')\" style=\"width:16px;height:16px;margin:0;\" />" +
+      "<span><b>" + esc(up) + "</b> <span style=\"color:var(--muted);font-size:0.85em;\">" + esc(a.description || "") + "</span></span></label>";
+  }).join("") || "<div style=\"padding:8px;color:var(--muted);\">Список эх пуст</div>";
+}
+async function saveProfile() {
+  try {
+    const mod_areas = document.getElementById("profIsMod").checked ? [...profSelectedMods] : [];
+    const r = await api("/api/me/profile", { method: "POST", body: JSON.stringify({ ftn_name: document.getElementById("profName").value, origin: document.getElementById("profOrigin").value, mod_areas }) });
+    if (r.user) { currentUser = r.user; localStorage.setItem("gw_user", JSON.stringify(currentUser)); }
+    const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (" → пост: " + currentUser.post_ftn_address) : "";
+    document.getElementById("userAddr").textContent = "[" + currentUser.ftn_name + " | " + currentUser.ftn_address + postInfo + "]";
+    alert("Профиль сохранён!");
+  } catch (e) { alert(e.message); }
+}

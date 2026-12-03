@@ -178,6 +178,10 @@ async function initDb() {
     ');'
   );
 
+  await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS mod_areas TEXT DEFAULT '[]';");
+  await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS post_ftn_address VARCHAR(64);");
+  await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;");
+  await pool.query(`ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS ro_areas TEXT DEFAULT '["701.LOCAL"]';`);
   await pool.query(
     'CREATE TABLE IF NOT EXISTS goldweb_lastread (' +
     'user_id INTEGER NOT NULL REFERENCES goldweb_users(id) ON DELETE CASCADE,' +
@@ -233,7 +237,7 @@ app.post('/api/login', async (req, res) => {
       ftn_name: u.ftn_name,
       origin: u.origin,
       post_ftn_address: u.post_ftn_address || '',
-      is_admin: u.is_admin
+      is_admin: u.is_admin, is_demo: Boolean(u.is_demo), mod_areas: JSON.parse(u.mod_areas || '[]'), ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]')
     };
     sessions.set(token, userPayload); saveSessions();
     res.json({ token: token, user: userPayload });
@@ -255,7 +259,9 @@ app.get("/api/areas", authMiddleware, async (req, res) => {
       "FROM echoarea a LEFT JOIN echomail m ON m.echoarea_id = a.id LEFT JOIN goldweb_lastread lr ON lr.echoarea_id = a.id AND lr.user_id = $1 GROUP BY a.id, lr.last_id ORDER BY a.name ASC",
       [req.user.id, postAddr, NODE_ADDR]
     );
-    res.json(q.rows);
+    const roList = Array.isArray(req.user.ro_areas) ? req.user.ro_areas.map(x => String(x).toUpperCase()) : ['701.LOCAL'];
+    const rows = req.user.is_demo ? q.rows.filter(a => roList.includes(String(a.name).toUpperCase())) : q.rows;
+    res.json(rows);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -311,6 +317,7 @@ app.post('/api/areas/:id/messages', authMiddleware, async (req, res) => {
     const bodyText = String(req.body.text || '').trim();
     const replyToMsgid = String(req.body.reply_msgid || '').trim();
 
+    if (req.user.is_demo) return res.status(403).json({ error: 'Демо-режим: отправка сообщений запрещена' });
     if (!bodyText) return res.status(400).json({ error: 'Пустой текст сообщения' });
 
 const postAddr = getPostAddr(req.user);
@@ -335,7 +342,7 @@ const fullText = kludges + '\r' + bodyText + '\r--- GoldWeb/jNode\r * Origin: ' 
 const pktBuf = buildPktBuffer({
 fromAddr: postAddr,
 toAddr: NODE_ADDR,
-fromName: req.user.ftn_name,
+fromName: (!req.user.is_demo && req.body.from_name && (req.user.mod_areas || []).includes(areaName)) ? String(req.body.from_name).trim().slice(0, 35) : req.user.ftn_name,
 toName: toName,
 subject: subject,
 text: fullText,
@@ -367,6 +374,7 @@ const toName = String(req.body.to_name || '').trim();
 const toAddr = String(req.body.to_address || '').trim();
 const subject = String(req.body.subject || '(no subject)').trim();
 const bodyText = String(req.body.text || '').trim();
+if (req.user.is_demo) return res.status(403).json({ error: 'Демо-режим: отправка Netmail запрещена' });
 if (!toName || !toAddr || !bodyText) {
 return res.status(400).json({ error: 'Заполните получателя, FTN-адрес и текст' });
 }
@@ -438,6 +446,7 @@ app.post("/api/areafix/toggle", authMiddleware, async (req, res) => {
   try {
     const targetAddr = getPostAddr(req.user);
     const areaName = String(req.body.area_name || "").trim().toUpperCase();
+    if (req.user.is_demo) return res.status(403).json({ error: 'Демо-режим: изменение подписок запрещено' });
     const subscribe = Boolean(req.body.subscribe);
     const lq = await pool.query("SELECT id FROM links WHERE ftn_address = $1", [targetAddr]);
     const linkRow = lq.rows.at(0);
@@ -459,6 +468,7 @@ app.post("/api/areafix/toggle", authMiddleware, async (req, res) => {
 app.post("/api/areafix/send", authMiddleware, async (req, res) => {
   try {
     const password = String(req.body.password || "").trim(), commands = String(req.body.commands || "").trim(), robotName = String(req.body.robot || "AreaFix").trim();
+    if (req.user.is_demo) return res.status(403).json({ error: 'Демо-режим: AreaFix недоступен' });
     if (!password || !commands) return res.status(400).json({ error: "Укажите пароль AreaFix и команды" });
     const postAddr = getPostAddr(req.user), orig = parseFtn(postAddr);
     const bossAddr = orig.zone + ":" + orig.net + "/" + orig.node, dest = parseFtn(bossAddr);
@@ -499,17 +509,52 @@ app.get("/api/audit", authMiddleware, (req, res) => {
   res.json({ lines: fs.existsSync(AUDIT_LOG) ? fs.readFileSync(AUDIT_LOG, "utf8").trim().split("\n").slice(-100) : [] });
 });
 
+app.post('/api/me/profile', authMiddleware, async (req, res) => {
+  try {
+    const ftnName = String(req.body.ftn_name || req.user.ftn_name).trim().slice(0, 35);
+    const origin = String(req.body.origin || req.user.origin).trim().slice(0, 120);
+    const modAreas = (!req.user.is_demo && Array.isArray(req.body.mod_areas)) ? req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean) : [];
+    await pool.query('UPDATE goldweb_users SET ftn_name = $1, origin = $2, mod_areas = $3 WHERE id = $4', [ftnName, origin, JSON.stringify(modAreas), req.user.id]);
+    Object.assign(req.user, { ftn_name: ftnName, origin, mod_areas: modAreas });
+    for (const [k, v] of sessions.entries()) { if (v.id === req.user.id) sessions.set(k, req.user); }
+    if (typeof saveSessions === 'function') saveSessions();
+    writeAudit(req.user, 'UPDATE_PROFILE', 'name=' + ftnName + ' mod_areas=' + modAreas.length);
+    res.json({ ok: true, user: req.user });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.get('/api/users', authMiddleware, async (req, res) => {
-  if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
-  const q = await pool.query(
-    "SELECT u.id, u.username, u.ftn_address, u.post_ftn_address, u.ftn_name, u.origin, u.is_admin, " +
-    "COALESCE((SELECT LOWER(lo.value) = 'true' FROM links l JOIN linkoptions lo ON lo.link_id = l.id WHERE l.ftn_address = COALESCE(NULLIF(u.post_ftn_address, ''), u.ftn_address) AND lo.name = 'nooutbound'), FALSE) AS nooutbound, " +
-    "COALESCE((SELECT lo.value FROM links l JOIN linkoptions lo ON lo.link_id = l.id WHERE l.ftn_address = COALESCE(NULLIF(u.post_ftn_address, ''), u.ftn_address) AND lo.name = 'level'), $1) AS level, " +
-    "COALESCE((SELECT lo.value FROM links l JOIN linkoptions lo ON lo.link_id = l.id WHERE l.ftn_address = COALESCE(NULLIF(u.post_ftn_address, ''), u.ftn_address) AND lo.name = 'groups'), $2) AS groups " +
-    "FROM goldweb_users u ORDER BY u.id",
-    [process.env.DEFAULT_LINK_LEVEL || '0', process.env.DEFAULT_LINK_GROUPS || '']
-  );
-  res.json(q.rows);
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const q = await pool.query(
+      "SELECT u.id, u.username, u.ftn_address, u.post_ftn_address, u.ftn_name, u.origin, u.is_admin, COALESCE(u.is_demo, FALSE) AS is_demo, COALESCE(u.ro_areas, '[\"701.LOCAL\"]') AS ro_areas, " +
+      "COALESCE((SELECT LOWER(lo.value) = 'true' FROM links l JOIN linkoptions lo ON lo.link_id = l.id WHERE l.ftn_address = COALESCE(NULLIF(u.post_ftn_address, ''), u.ftn_address) AND lo.name = 'nooutbound' LIMIT 1), FALSE) AS nooutbound, " +
+      "COALESCE((SELECT lo.value FROM links l JOIN linkoptions lo ON lo.link_id = l.id WHERE l.ftn_address = COALESCE(NULLIF(u.post_ftn_address, ''), u.ftn_address) AND lo.name = 'level' LIMIT 1), $1) AS level, " +
+      "COALESCE((SELECT lo.value FROM links l JOIN linkoptions lo ON lo.link_id = l.id WHERE l.ftn_address = COALESCE(NULLIF(u.post_ftn_address, ''), u.ftn_address) AND lo.name = 'groups' LIMIT 1), $2) AS groups " +
+      "FROM goldweb_users u ORDER BY u.id",
+      [process.env.DEFAULT_LINK_LEVEL || '0', process.env.DEFAULT_LINK_GROUPS || '']
+    );
+    res.json(q.rows.map(r => Object.assign(r, { ro_areas: JSON.parse(r.ro_areas || '["701.LOCAL"]') })));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/api/users/:id/demo', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const targetId = parseInt(req.params.id, 10);
+    const isDemo = Boolean(req.body.is_demo);
+    const roAreas = Array.isArray(req.body.ro_areas) ? req.body.ro_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean) : ['701.LOCAL'];
+    const ftnAddr = req.body.ftn_address ? String(req.body.ftn_address).trim() : null;
+    if (ftnAddr) {
+      await pool.query('UPDATE goldweb_users SET is_demo = $1, ro_areas = $2, ftn_address = $3 WHERE id = $4', [isDemo, JSON.stringify(roAreas), ftnAddr, targetId]);
+    } else {
+      await pool.query('UPDATE goldweb_users SET is_demo = $1, ro_areas = $2 WHERE id = $3', [isDemo, JSON.stringify(roAreas), targetId]);
+    }
+    for (const [k, v] of sessions.entries()) { if (v.id === targetId) Object.assign(v, { is_demo: isDemo, ro_areas: roAreas }, ftnAddr ? { ftn_address: ftnAddr } : {}); }
+    if (typeof saveSessions === 'function') saveSessions();
+    writeAudit(req.user, 'SET_DEMO', 'target_id=' + targetId + ' is_demo=' + isDemo);
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.post('/api/users/:id/postaddr', authMiddleware, async (req, res) => {
