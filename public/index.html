@@ -43,12 +43,12 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
     <button id="tabAreas" class="active" onclick="switchTab('areas')">Эхи</button>
     <button id="tabNetmail" onclick="switchTab('netmail')">Нетмейл (<span id="nmUnreadCount">0</span>)</button>
     <button id="tabAreafix" onclick="switchTab('areafix')">AreaFix</button>
-    <button id="tabOutbox" onclick="switchTab('outbox')">Очередь (<span id="outboxCount">0</span>)</button>
+    <button id="tabOutbox" onclick="switchTab('outbox')">Очередь <span id="outboxCount" class="hidden" style="color:var(--red);font-weight:bold;"></span></button>
     
   </div>
   <div style="display:flex;gap:6px;align-items:center;">
     
-    <button id="btnSyncOffline" style="display:none;" onclick="syncAllOffline()">↓ Офлайн-кэш</button>
+    <button id="btnSyncOffline" style="display:none;" onclick="syncAllOffline()">Офлайн <span style="color:var(--cyan);font-weight:bold;">0</span></button>
     <span id="netStatus" class="status-pill online">● Online</span>
     
 <div id="settingsWrap" style="position:relative;display:none;">
@@ -126,7 +126,18 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
       <span id="currentAreaTitle" style="color:var(--gold);font-weight:bold;"></span>
       <button class="primary" onclick="openComposer('echo')">+ Написать (Ins)</button>
       <button onclick="openArea(currentArea.id)">↻ Обновить</button>
-      <button onclick="markAllAreaRead()">Отметить все прочитанными</button>
+      <button onclick="markAllAreaRead()">Прочитать все</button> <button id="btnEchoThreads" class="active" onclick="toggleEchoThreadMode()">Цепочки</button>
+    <select id="echoSortSelect" onchange="changeSortMode('echo', this.value)" style="width:auto;margin:0;padding:5px 8px;">
+      <option value="newest">Сначала новые</option>
+      <option value="oldest">По порядку</option>
+      <option value="date_desc">По дате</option>
+      <option value="subj">По теме</option>
+    </select>
+    <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;white-space:nowrap;">
+      <input type="checkbox" id="echoOnlyUnread" onchange="renderAreaMsgs()" style="width:16px;height:16px;margin:0;" /> Только новые
+    </label>
+    <button id="btnEchoSelectMode" onclick="toggleEchoSelectMode()">Выбрать...</button>
+    <button id="btnEchoMarkUnread" class="hidden primary" onclick="markSelectedEchoUnread()">Пометить непрочитанным (0)</button>
     </div>
     <div id="msgsList" class="card" style="padding:0;"></div>
   </div>
@@ -137,7 +148,7 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
       <button onclick="navMsg(-1)">← Пред (P)</button>
       <button onclick="navMsg(1)">След (N) →</button>
       <button class="primary" onclick="replyCurrent()">Ответить (R)</button>
-      <button onclick="toggleKludges()">Кладжи (K)</button>
+      <button onclick="toggleKludges()">Кладжи (K)</button> <button id="btnReadMarkUnread" onclick="markCurrentUnread()">Оставить новым</button>
     </div>
     <div id="readContainer"></div>
   </div>
@@ -169,6 +180,17 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
     <button id="nmTabIn" onclick="setNmFilter('in')">В<span class="hide-mob">ходящие</span></button>
     <button id="nmTabOut" onclick="setNmFilter('out')">Исх<span class="hide-mob">одящие</span></button>
     <button id="nmTabThreads" onclick="setNmFilter('threads')">Цепочки</button>
+    <select id="nmSortSelect" onchange="changeSortMode('nm', this.value)" style="width:auto;margin:0;padding:5px 8px;">
+      <option value="newest">Сначала новые</option>
+      <option value="oldest">По порядку</option>
+      <option value="date_desc">По дате</option>
+      <option value="subj">По теме</option>
+    </select>
+      <label style="display:inline-flex;align-items:center;gap:5px;margin:0;cursor:pointer;white-space:nowrap;">
+        <input type="checkbox" id="nmOnlyUnread" onchange="renderNetmail()" style="width:16px;height:16px;margin:0;" /> Только непрочтённые
+      </label>
+      <button id="btnNmSelectMode" onclick="toggleNmSelectMode()">Выбрать...</button>
+      <button id="btnNmMarkUnread" class="hidden primary" onclick="markSelectedNmUnread()">Пометить непрочитанным (0)</button>
     <button onclick="markAllNetmailRead()">Прочитать всё</button>
       <button onclick="loadNetmail()">↻ Обновить</button>
     </div>
@@ -273,7 +295,6 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
 
 <footer>
   <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — кладжи, Esc — назад</span>
-  <span id="syncStatus">Готов</span>
 </footer>
 <script src="/app.js?v=1796297853750"></script>
 </body>
