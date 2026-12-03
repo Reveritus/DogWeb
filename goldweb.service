@@ -3,6 +3,7 @@ Description=GoldWeb Fidonet PWA Editor
 After=network.target postgresql.service jnode.service
 
 [Service]
+CPUQuota=50%
 Type=simple
 User=codyle
 Group=codyle

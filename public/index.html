@@ -9,22 +9,47 @@
   <link href="https://googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=PT+Mono&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/style.css" />
   <meta name="theme-color" content="#1c2541" />
+
+<style>
+#mainNav { flex-wrap: nowrap !important; gap: 4px !important; }
+#mainNav button { white-space: nowrap !important; padding: 4px 8px !important; }
+#readView > div:first-child, #areaMsgsView > div:first-child, #netmailView > div:first-child {
+  position: sticky; top: 0; z-index: 50;
+  background-color: #0b0e14 !important;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 8px 0 !important; margin: 0 !important;
+  border-bottom: 1px solid var(--border, #333);
+}
+#readView > div:first-child button, #areaMsgsView > div:first-child button, #netmailView > div:first-child button {
+  margin: 0 !important;
+}
+
+#settingsMenu.hidden { display: none !important; }
+</style>
 </head>
 <body>
 <header>
   <div class="brand">GoldWeb <span id="userAddr" style="color:var(--cyan);"></span></div>
   <div class="nav-tabs" id="mainNav" style="display:none;">
     <button id="tabAreas" class="active" onclick="switchTab('areas')">Эхи</button>
-    <button id="tabNetmail" onclick="switchTab('netmail')">Нетмейл</button>
+    <button id="tabNetmail" onclick="switchTab('netmail')">Нетмейл (<span id="nmUnreadCount">0</span>)</button>
     <button id="tabAreafix" onclick="switchTab('areafix')">AreaFix</button>
     <button id="tabOutbox" onclick="switchTab('outbox')">Очередь (<span id="outboxCount">0</span>)</button>
-    <button id="tabUsers" class="hidden" onclick="switchTab('users')">Пойнты</button>
+    
   </div>
   <div style="display:flex;gap:6px;align-items:center;">
-    <button onclick="toggleFontPanel()">Aa Шрифт</button>
+    
     <button id="btnSyncOffline" style="display:none;" onclick="syncAllOffline()">↓ Офлайн-кэш</button>
     <span id="netStatus" class="status-pill online">● Online</span>
-    <button id="btnLogout" style="display:none;" onclick="logout()">Выход</button>
+    
+<div id="settingsWrap" style="position:relative;display:none;">
+  <button id="btnSettings" onclick="toggleSettingsMenu(event)">Настройки ▾</button>
+  <div id="settingsMenu" class="hidden" style="position:absolute;right:0;top:100%;margin-top:4px;min-width:150px;background:#0b0e14;border:1px solid var(--border,#444);z-index:100;display:flex;flex-direction:column;padding:4px;gap:4px;">
+    <button onclick="closeSettingsMenu();toggleFontPanel()" style="text-align:left;width:100%;margin:0;">Шрифт</button>
+    <button id="tabUsers" class="hidden" onclick="closeSettingsMenu();switchTab('users')" style="text-align:left;width:100%;margin:0;">Пойнты</button>
+    <button id="btnLogout" onclick="closeSettingsMenu();logout()" style="text-align:left;width:100%;margin:0;color:var(--red,#ff5555);">Выход</button>
+  </div>
+</div>
   </div>
 </header>
 
@@ -96,7 +121,7 @@
       <button onclick="navMsg(-1)">← Пред (P)</button>
       <button onclick="navMsg(1)">След (N) →</button>
       <button class="primary" onclick="replyCurrent()">Ответить (R)</button>
-      <button onclick="toggleKludges()">Кладжы (K)</button>
+      <button onclick="toggleKludges()">Кладжи (K)</button>
     </div>
     <div id="readContainer"></div>
   </div>
