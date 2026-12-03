@@ -1,8 +1,8 @@
 const FONT_MAP = {
-  gothic: "'Share Tech Mono', 'PT Mono', monospace",
-  ptmono: "'PT Mono', 'Courier New', monospace",
-  ibm: "'IBM Plex Mono', monospace",
-  system: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+  gothic: "'Lucida Console', 'Consolas', 'DejaVu Sans Mono', monospace",
+  ptmono: "'Courier New', 'Courier', 'Liberation Mono', monospace",
+  ibm: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
+  system: "'Georgia', 'Times New Roman', serif"
 };
 
 function toggleSettingsMenu(e) {
@@ -21,7 +21,7 @@ document.addEventListener("click", e => {
 function toggleFontPanel() { document.getElementById('fontPanel').classList.toggle('hidden'); }
 function applyFontSettings() {
   const cfg = JSON.parse(localStorage.getItem('gw_font_cfg') || '{"family":"gothic","size":"18","tall":"1.15"}');
-  document.documentElement.style.setProperty('--gw-font', FONT_MAP[cfg.family] || FONT_MAP.gothic);
+  const ff = FONT_MAP[cfg.family] || FONT_MAP.gothic; document.documentElement.style.setProperty('--gw-font', ff); document.body.style.fontFamily = ff;
   document.documentElement.style.setProperty('--gw-size', (cfg.size || '18') + 'px');
   document.documentElement.style.setProperty('--gw-tall', cfg.tall || '1.15');
   if (document.getElementById('cfgFontFamily')) document.getElementById('cfgFontFamily').value = cfg.family || 'gothic';
@@ -573,3 +573,25 @@ document.addEventListener('keydown', e => {
     document.head.appendChild(st);
   }
 })(); // gwStickyBg
+
+(function() {
+  let sx = 0, sy = 0;
+  document.addEventListener("touchstart", e => {
+    if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (!sx || e.changedTouches.length !== 1) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    sx = 0; sy = 0;
+    if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    if (!document.getElementById("readView").classList.contains("hidden")) {
+      if (dx > 0) navMsg(1);
+      else if (currentMsgIdx > 0) navMsg(-1);
+      else backFromRead();
+    } else if (!document.getElementById("areaMsgsView").classList.contains("hidden") && dx < 0) {
+      switchTab("areas");
+    } else if (!document.getElementById("composeView").classList.contains("hidden") && dx < 0) {
+      cancelCompose();
+    }
+  }, { passive: true });
+})();

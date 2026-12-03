@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>GoldWeb — Fidonet Editor</title>
   <link rel="manifest" href="/manifest.json" />
-  <link rel="preconnect" href="https://googleapis.com" />
-  <link href="https://googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=PT+Mono&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  
+  
   <link rel="stylesheet" href="/style.css" />
   <meta name="theme-color" content="#1c2541" />
 
@@ -25,6 +25,15 @@
 }
 
 #settingsMenu.hidden { display: none !important; }
+
+html, body { overscroll-behavior-x: none; }
+body, button, input, textarea, select { font-family: var(--gw-font, monospace) !important; }
+@media (max-width: 680px) {
+  .hide-mob { display: none !important; }
+  #netmailView > div:first-child button, #areaMsgsView > div:first-child button, #readView > div:first-child button {
+    padding: 4px 6px !important; font-size: 0.9em !important;
+  }
+}
 </style>
 </head>
 <body>
@@ -146,8 +155,8 @@
     <div class="toolbar">
       <button class="primary" onclick="openComposer('netmail')">+ Новое письмо (Netmail)</button>
     <button id="nmTabAll" class="active" style="margin-left:auto !important;" onclick="setNmFilter('all')">Все</button>
-    <button id="nmTabIn" onclick="setNmFilter('in')">Входящие</button>
-    <button id="nmTabOut" onclick="setNmFilter('out')">Исходящие</button>
+    <button id="nmTabIn" onclick="setNmFilter('in')">В<span class="hide-mob">ходящие</span></button>
+    <button id="nmTabOut" onclick="setNmFilter('out')">Исх<span class="hide-mob">одящие</span></button>
     <button id="nmTabThreads" onclick="setNmFilter('threads')">Цепочки</button>
     <button onclick="markAllNetmailRead()">Прочитать всё</button>
       <button onclick="loadNetmail()">↻ Обновить</button>
@@ -237,6 +246,6 @@
   <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — кладжи, Esc — назад</span>
   <span id="syncStatus">Готов</span>
 </footer>
-<script src="/app.js?v=1796288555339"></script>
+<script src="/app.js?v=1796294029341"></script>
 </body>
 </html>
