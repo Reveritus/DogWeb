@@ -145,6 +145,11 @@
   <div id="netmailView" class="hidden">
     <div class="toolbar">
       <button class="primary" onclick="openComposer('netmail')">+ Новое письмо (Netmail)</button>
+    <button id="nmTabAll" class="active" style="margin-left:auto !important;" onclick="setNmFilter('all')">Все</button>
+    <button id="nmTabIn" onclick="setNmFilter('in')">Входящие</button>
+    <button id="nmTabOut" onclick="setNmFilter('out')">Исходящие</button>
+    <button id="nmTabThreads" onclick="setNmFilter('threads')">Цепочки</button>
+    <button onclick="markAllNetmailRead()">Прочитать всё</button>
       <button onclick="loadNetmail()">↻ Обновить</button>
     </div>
     <div id="netmailList" class="card" style="padding:0;"></div>
@@ -232,6 +237,6 @@
   <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — кладжи, Esc — назад</span>
   <span id="syncStatus">Готов</span>
 </footer>
-<script src="/app.js"></script>
+<script src="/app.js?v=1796288555339"></script>
 </body>
 </html>

@@ -59,7 +59,7 @@ function openIdb() {
   });
 }
 function idbPutAll(store, items) {
-  return new Promise(r => { if (!idb || !items || !items.length) return r(); const tx = idb.transaction(store, 'readwrite'); const st = tx.objectStore(store); items.forEach(i => st.put(i)); tx.oncomplete = r; tx.onerror = r; });
+  return new Promise(r => { if (!idb || !items || !items.length) return r(); const tx = idb.transaction(store, 'readwrite'); const st = tx.objectStore(store); items.forEach(i => { try { if (i && i.id != null) st.put(Object.assign({}, i, { id: Number(i.id) })); } catch (e) {} }); tx.oncomplete = r; tx.onerror = r; });
 }
 function idbGetAll(store) {
   return new Promise(r => { if (!idb) return r([]); const tx = idb.transaction(store, 'readonly'); const req = tx.objectStore(store).getAll(); req.onsuccess = () => r(req.result || []); req.onerror = () => r([]); });
@@ -96,7 +96,7 @@ async function api(url, opts) {
   opts = opts || {};
   opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
   if (token) opts.headers['Authorization'] = 'Bearer ' + token;
-  const ctrl = new AbortController(); const tid = setTimeout(() => ctrl.abort(), 3500); opts.signal = ctrl.signal; const res = await fetch(url, opts).finally(() => clearTimeout(tid));
+  const res = await fetch(url, opts);
   if (res.status === 401 && url !== '/api/login') { logout(true); throw new Error('Сессия истекла'); }
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Ошибка запроса');
@@ -166,17 +166,21 @@ function hideAllViews() {
 async function switchTab(tab) {
   hideAllViews();
   if (tab === 'areas') { document.getElementById('tabAreas').classList.add('active'); document.getElementById('areasView').classList.remove('hidden'); await loadAreas(); }
-  else if (tab === 'netmail') { document.getElementById('tabNetmail').classList.add('active'); document.getElementById('netmailView').classList.remove('hidden'); await loadNetmail(); }
+  else if (tab === 'netmail') { document.getElementById('tabNetmail').classList.add('active'); document.getElementById('netmailView').classList.remove('hidden'); await loadNetmail(); setNmFilter('in'); }
   else if (tab === 'areafix') { document.getElementById('tabAreafix').classList.add('active'); document.getElementById('areafixView').classList.remove('hidden'); await loadAreafix(); }
   else if (tab === 'outbox') { document.getElementById('tabOutbox').classList.add('active'); document.getElementById('outboxView').classList.remove('hidden'); await renderOutbox(); }
   else if (tab === 'users') { document.getElementById('tabUsers').classList.add('active'); document.getElementById('usersView').classList.remove('hidden'); await loadUsers(); }
 }
 
 async function loadAreas() {
-  areas = await idbGetAll("areas");
-  if (areas.length) renderAreas();
-  if (navigator.onLine) {
-    try { areas = await api("/api/areas"); await idbPutAll("areas", areas); renderAreas(); } catch (e) {}
+  const cached = await idbGetAll("areas");
+  if (cached.length) { areas = cached; renderAreas(); }
+  try {
+    areas = await api("/api/areas");
+    idbPutAll("areas", areas);
+    renderAreas();
+  } catch (e) {
+    if (!areas.length) document.getElementById("areasList").innerHTML = "<div style=\"padding:12px;color:var(--red);\">Ошибка загрузки эх: " + esc(e.message) + "</div>";
   }
 }
 
@@ -372,21 +376,77 @@ function markNetmailRead(id) {
   localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify([...s].slice(-500)));
   updateNetmailBadge();
 }
-async function loadNetmail() {
-  try {
-    netmailMsgs = navigator.onLine ? await api("/api/netmail") : await idbGetAll("netmail");
-    if (navigator.onLine) await idbPutAll("netmail", netmailMsgs);
-  } catch (e) { netmailMsgs = await idbGetAll("netmail"); }
+let nmFilterMode = "all";
+function setNmFilter(mode) {
+  nmFilterMode = mode;
+  ["All", "In", "Out", "Threads"].forEach(k => {
+    const el = document.getElementById("nmTab" + k);
+    if (el) el.classList.toggle("active", k.toLowerCase() === mode);
+  });
+  renderNetmail();
+}
+function markAllNetmailRead() {
+  const s = getReadNetmailSet();
+  (netmailMsgs || []).forEach(m => { if (m.id) s.add(Number(m.id)); });
+  localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify([...s].slice(-500)));
+  updateNetmailBadge(); renderNetmail();
+}
+function isIncomingNetmail(m) {
+  if (!currentUser) return false;
+  const myAddrs = [currentUser.ftn_address, currentUser.post_ftn_address, currentUser.is_admin ? "2:50/701" : "", currentUser.is_admin ? "2:50/701.0" : ""].map(x => String(x || "").trim()).filter(Boolean);
+  const toA = String(m.to_address || "").trim(), fromA = String(m.from_address || "").trim();
+  if (!myAddrs.includes(toA)) return false;
+  if (myAddrs.includes(fromA) && String(m.from_name || "").trim() === String(currentUser.ftn_name || "").trim()) return false;
+  return true;
+}
+function renderNetmail() {
   const readSet = getReadNetmailSet();
-  const myAddrs = [currentUser.ftn_address, currentUser.post_ftn_address].filter(Boolean);
-  document.getElementById("netmailList").innerHTML = netmailMsgs.length
-    ? netmailMsgs.map((m, idx) => {
-        const isIncoming = myAddrs.includes(m.to_address) && !myAddrs.includes(m.from_address);
-        const unread = isIncoming && !readSet.has(Number(m.id));
-        const dt = m.date ? new Date(Number(m.date)).toLocaleString("ru-RU", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "";
-        return "<div class=\"msg-row " + (unread ? "msg-unread" : "") + "\" onclick=\"openMessage(" + idx + ", 'netmail')\"><div style=\"overflow:hidden;text-overflow:ellipsis;\"><div class=\"msg-subj\">" + (unread ? "● " : "") + esc(m.subject || "(без темы)") + "</div><div class=\"area-desc\">" + esc(m.from_name) + " (" + esc(m.from_address) + ") → " + esc(m.to_name) + " (" + esc(m.to_address || "") + ")</div></div><div class=\"area-desc\" style=\"white-space:nowrap;\">" + dt + "</div></div>";
-      }).join("")
-    : "<div style=\"padding:12px;color:var(--muted);\">Нет писем Netmail.</div>";
+  const box = document.getElementById("netmailList");
+  if (!netmailMsgs.length) { box.innerHTML = "<div style=\"padding:12px;color:var(--muted);\">Нет писем Netmail.</div>"; return; }
+  const fmtRow = (m, idx, indent) => {
+    const inc = isIncomingNetmail(m);
+    const unread = inc && !readSet.has(Number(m.id));
+    const dt = m.date ? new Date(Number(m.date)).toLocaleString("ru-RU", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "";
+    const dirTag = inc ? "<span style=\"color:var(--cyan);\">[ВХ]</span> " : "<span style=\"color:var(--gold);\">[ИСХ]</span> ";
+    return "<div class=\"msg-row " + (unread ? "msg-unread" : "") + "\" style=\"" + (indent ? "padding-left:22px;border-left:2px solid var(--border);" : "") + "\" onclick=\"openMessage(" + idx + ", 'netmail')\"><div style=\"overflow:hidden;text-overflow:ellipsis;\"><div class=\"msg-subj\">" + (unread ? "● " : "") + dirTag + esc(m.subject || "(без темы)") + "</div><div class=\"area-desc\">" + esc(m.from_name) + " (" + esc(m.from_address) + ") → " + esc(m.to_name) + " (" + esc(m.to_address || "") + ")</div></div><div class=\"area-desc\" style=\"white-space:nowrap;\">" + dt + "</div></div>";
+  };
+  if (nmFilterMode === "threads") {
+    const groups = new Map();
+    netmailMsgs.forEach((m, idx) => {
+      const baseSubj = String(m.subject || "(без темы)").replace(/^(re(\[\d+\])?:\s*)+/i, "").trim().toLowerCase();
+      const peer = isIncomingNetmail(m) ? m.from_address : m.to_address;
+      const key = baseSubj + "|" + peer;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ m, idx });
+    });
+    box.innerHTML = [...groups.values()].map(items => {
+      const sorted = items.slice().reverse();
+      return "<div style=\"margin-bottom:8px;border-bottom:1px solid var(--border);\">" +
+        "<div style=\"padding:4px 8px;font-size:0.85em;color:var(--muted);background:rgba(255,255,255,0.03);\">Ветка (" + sorted.length + " сообщ.): <b>" + esc(sorted[0].m.subject || "(без темы)") + "</b></div>" +
+        sorted.map((it, i) => fmtRow(it.m, it.idx, i > 0)).join("") + "</div>";
+    }).join("");
+    return;
+  }
+  const filtered = netmailMsgs.map((m, idx) => ({ m, idx })).filter(({ m }) => nmFilterMode === "in" ? isIncomingNetmail(m) : (nmFilterMode === "out" ? !isIncomingNetmail(m) : true));
+  box.innerHTML = filtered.length ? filtered.map(({ m, idx }) => fmtRow(m, idx, false)).join("") : "<div style=\"padding:12px;color:var(--muted);\">Нет писем в этой папке.</div>";
+}
+async function loadNetmail() {
+  if (Array.isArray(netmailMsgs) && netmailMsgs.length) {
+    try { updateNetmailBadge(netmailMsgs); setNmFilter("in"); } catch (e) {}
+  }
+  try {
+    const fresh = await api("/api/netmail");
+    netmailMsgs = Array.isArray(fresh) ? fresh : [];
+    try { idbPutAll("netmail", netmailMsgs); } catch (e) {}
+    updateNetmailBadge(netmailMsgs);
+    setNmFilter("in");
+  } catch (e) {
+    if (!netmailMsgs.length) {
+      netmailMsgs = await idbGetAll("netmail");
+      updateNetmailBadge(netmailMsgs);
+      setNmFilter("in");
+    }
+  }
 }
 
 async function loadAreafix() {
@@ -503,7 +563,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-(async function() { applyFontSettings(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); updateOnlineIndicator(); if (token && currentUser) enterApp(); })();
+(async function() { applyFontSettings(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=2').then(r => r.update()).catch(() => {}); updateOnlineIndicator(); if (token && currentUser) enterApp(); })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
