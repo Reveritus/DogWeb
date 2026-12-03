@@ -1,4 +1,4 @@
-const CACHE = 'goldweb-v3';
+const CACHE = 'goldweb-v1796261783540';
 const ASSETS = ['/', '/index.html', '/style.css', '/app.js', '/manifest.json'];
 
 self.addEventListener('install', e => {

@@ -5,6 +5,19 @@ const FONT_MAP = {
   system: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 };
 
+function toggleSettingsMenu(e) {
+  if (e) e.stopPropagation();
+  const m = document.getElementById("settingsMenu");
+  if (m) m.classList.toggle("hidden");
+}
+function closeSettingsMenu() {
+  const m = document.getElementById("settingsMenu");
+  if (m) m.classList.add("hidden");
+}
+document.addEventListener("click", e => {
+  const w = document.getElementById("settingsWrap");
+  if (w && !w.contains(e.target)) closeSettingsMenu();
+});
 function toggleFontPanel() { document.getElementById('fontPanel').classList.toggle('hidden'); }
 function applyFontSettings() {
   const cfg = JSON.parse(localStorage.getItem('gw_font_cfg') || '{"family":"gothic","size":"18","tall":"1.15"}');
@@ -83,8 +96,8 @@ async function api(url, opts) {
   opts = opts || {};
   opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
   if (token) opts.headers['Authorization'] = 'Bearer ' + token;
-  const res = await fetch(url, opts);
-  if (res.status === 401 && url !== '/api/login') { logout(); throw new Error('Сессия истекла'); }
+  const ctrl = new AbortController(); const tid = setTimeout(() => ctrl.abort(), 3500); opts.signal = ctrl.signal; const res = await fetch(url, opts).finally(() => clearTimeout(tid));
+  if (res.status === 401 && url !== '/api/login') { logout(true); throw new Error('Сессия истекла'); }
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Ошибка запроса');
   return data;
@@ -98,28 +111,50 @@ function updateOnlineIndicator() {
 window.addEventListener('online', updateOnlineIndicator);
 window.addEventListener('offline', updateOnlineIndicator);
 
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
 async function doLogin() {
-  const errEl = document.getElementById('loginErr');
-  errEl.style.color = 'var(--cyan)'; errEl.textContent = 'Проверка...';
+  const errEl = document.getElementById("loginErr");
+  const uVal = document.getElementById("loginUser").value.trim();
+  const pVal = document.getElementById("loginPass").value;
+  errEl.style.color = "var(--cyan)"; errEl.textContent = "Проверка...";
   try {
-    const data = await api('/api/login', { method: 'POST', body: JSON.stringify({ username: document.getElementById('loginUser').value, password: document.getElementById('loginPass').value }) });
+    const data = await api("/api/login", { method: "POST", body: JSON.stringify({ username: uVal, password: pVal }) });
     token = data.token; currentUser = data.user;
-    localStorage.setItem('gw_token', token); localStorage.setItem('gw_user', JSON.stringify(currentUser));
-    errEl.textContent = ''; enterApp();
-  } catch (e) { errEl.style.color = 'var(--red)'; errEl.textContent = e.message; }
+    localStorage.setItem("gw_token", token); localStorage.setItem("gw_user", JSON.stringify(currentUser));
+    const h = await sha256Hex(uVal + ":" + pVal);
+    localStorage.setItem("gw_offline_auth", JSON.stringify({ h, token, user: currentUser }));
+    errEl.textContent = ""; enterApp();
+  } catch (e) {
+    try {
+      const saved = JSON.parse(localStorage.getItem("gw_offline_auth") || "null");
+      if (saved && saved.h === await sha256Hex(uVal + ":" + pVal)) {
+        token = saved.token; currentUser = saved.user;
+        localStorage.setItem("gw_token", token); localStorage.setItem("gw_user", JSON.stringify(currentUser));
+        errEl.textContent = ""; return enterApp();
+      }
+    } catch (ignored) {}
+    errEl.style.color = "var(--red)"; errEl.textContent = navigator.onLine ? e.message : "Нет сети и нет сохранённого офлайн-профиля";
+  }
 }
 
-function logout() { token = ''; currentUser = null; localStorage.removeItem('gw_token'); localStorage.removeItem('gw_user'); location.reload(); }
+function logout(force) {
+  if (!force && !navigator.onLine && !confirm("Вы офлайн. Выйти на экран входа?")) return;
+  token = ""; currentUser = null; localStorage.removeItem("gw_token"); localStorage.removeItem("gw_user"); location.reload();
+}
 
 async function enterApp() {
   document.getElementById('loginView').classList.add('hidden');
   document.getElementById('mainNav').style.display = 'flex';
   document.getElementById('btnSyncOffline').style.display = 'inline-block';
-  document.getElementById('btnLogout').style.display = 'inline-block';
+  const sw = document.getElementById('settingsWrap'); if (sw) sw.style.display = 'inline-block';
   const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (' → пост: ' + currentUser.post_ftn_address) : '';
   document.getElementById('userAddr').textContent = '[' + currentUser.ftn_name + ' | ' + currentUser.ftn_address + postInfo + ']';
   if (currentUser.is_admin) document.getElementById('tabUsers').classList.remove('hidden');
   await updateOutboxBadge();
+  if (navigator.onLine) api("/api/netmail").then(l => { netmailMsgs = l; updateNetmailBadge(l); }).catch(() => {});
   switchTab('areas');
 }
 
@@ -138,9 +173,11 @@ async function switchTab(tab) {
 }
 
 async function loadAreas() {
-  try { if (navigator.onLine) { areas = await api('/api/areas'); await idbPutAll('areas', areas); } else areas = await idbGetAll('areas'); }
-  catch (e) { areas = await idbGetAll('areas'); }
-  renderAreas();
+  areas = await idbGetAll("areas");
+  if (areas.length) renderAreas();
+  if (navigator.onLine) {
+    try { areas = await api("/api/areas"); await idbPutAll("areas", areas); renderAreas(); } catch (e) {}
+  }
 }
 
 function renderAreas() {
@@ -149,17 +186,25 @@ function renderAreas() {
   const list = document.getElementById('areasList');
   const filtered = areas.filter(a => (!filter || a.name.toLowerCase().includes(filter) || (a.description || '').toLowerCase().includes(filter)) && (!onlyUnread || (a.unread_msgs && a.unread_msgs > 0)));
   if (!filtered.length) { list.innerHTML = '<div style="padding:12px;color:var(--muted);">Нет эхоконференций по фильтру.</div>'; return; }
-  list.innerHTML = filtered.map(a => '<div class="area-row" onclick="openArea(' + a.id + ')"><div><div class="area-name">' + esc(a.name) + '</div><div class="area-desc">' + esc(a.description || '') + '</div></div><span class="badge ' + (a.unread_msgs > 0 ? '' : 'zero') + '">' + (a.unread_msgs || 0) + ' / ' + (a.total_msgs || 0) + '</span></div>').join('');
+  list.innerHTML = filtered.map(a => '<div class="area-row" onclick="openArea(' + a.id + ')"><div><div class="area-name">' + esc(a.name) + (a.can_write !== false ? ' <span style="color:var(--green,#4caf50);font-size:0.8em;">[RW]</span>' : ' <span style="color:var(--muted);font-size:0.8em;">[RO]</span>') + '</div><div class="area-desc">' + esc(a.description || '') + '</div></div><span class="badge ' + (a.unread_msgs > 0 ? '' : 'zero') + '">' + (a.unread_msgs || 0) + ' / ' + (a.total_msgs || 0) + '</span></div>').join('');
 }
 async function openArea(areaId) {
   currentArea = areas.find(a => Number(a.id) === Number(areaId));
   if (!currentArea) return;
-  hideAllViews(); document.getElementById('areaMsgsView').classList.remove('hidden');
-  document.getElementById('currentAreaTitle').textContent = currentArea.name;
-  try { if (navigator.onLine) { currentMsgs = await api('/api/areas/' + areaId + '/messages?limit=150'); await idbPutAll('messages', currentMsgs); } else currentMsgs = await idbGetByArea(areaId); }
-  catch (e) { currentMsgs = await idbGetByArea(areaId); }
-  currentMsgs = await mergePending(areaId, currentMsgs);
+  hideAllViews(); document.getElementById("areaMsgsView").classList.remove("hidden");
+  document.getElementById("currentAreaTitle").textContent = currentArea.name;
+  currentMsgs = await mergePending(areaId, await idbGetByArea(areaId));
   renderAreaMsgs();
+  if (navigator.onLine) {
+    try {
+      const fresh = await api("/api/areas/" + areaId + "/messages?limit=150");
+      await idbPutAll("messages", fresh);
+      if (currentArea && Number(currentArea.id) === Number(areaId)) {
+        currentMsgs = await mergePending(areaId, fresh);
+        renderAreaMsgs();
+      }
+    } catch (e) {}
+  }
 }
 
 function renderAreaMsgs() {
@@ -195,6 +240,7 @@ async function openMessage(idx, source) {
     '<div><span class="lbl">To:</span> ' + esc(m.to_name) + esc(toAddr) + '</div>' +
     '<div><span class="lbl">Subj:</span> <b>' + esc(m.subject || '') + '</b></div><div><span class="lbl">Date:</span> ' + dt + '</div></div>' +
     '<div class="msg-body">' + formattedLines + '</div>';
+  if (!currentArea && m.id) markNetmailRead(m.id);
   if (currentArea && !m.is_pending && Number(m.id) > Number(currentArea.last_read_id || 0)) {
     currentArea.last_read_id = m.id;
     if (navigator.onLine) api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: m.id }) }).catch(() => {});
@@ -263,6 +309,7 @@ async function submitMessage() {
       switchTab('netmail');
     }
   } catch (e) {
+    if (navigator.onLine) return alert(e.message);
     await idbAddOutbox(payload);
     if (payload.mode === 'echo') await idbSavePending(mkLoc(''));
     await updateOutboxBadge();
@@ -308,14 +355,38 @@ async function syncAllOffline() {
   } catch (e) { st.textContent = 'Ошибка'; }
 }
 
+function getReadNetmailSet() {
+  try { return new Set(JSON.parse(localStorage.getItem("gw_read_nm_" + (currentUser ? currentUser.id : 0)) || "[]")); } catch (e) { return new Set(); }
+}
+function updateNetmailBadge(list) {
+  const el = document.getElementById("nmUnreadCount");
+  if (!el || !currentUser) return;
+  updateNetmailBadge(netmailMsgs);
+  const readSet = getReadNetmailSet();
+  const myAddrs = [currentUser.ftn_address, currentUser.post_ftn_address, currentUser.is_admin ? "2:50/701" : "", currentUser.is_admin ? "2:50/701.0" : ""].filter(Boolean);
+  const cnt = (list || netmailMsgs || []).filter(m => myAddrs.includes(m.to_address) && !myAddrs.includes(m.from_address) && !readSet.has(Number(m.id))).length;
+  el.textContent = cnt;
+}
+function markNetmailRead(id) {
+  const s = getReadNetmailSet(); s.add(Number(id));
+  localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify([...s].slice(-500)));
+  updateNetmailBadge();
+}
 async function loadNetmail() {
   try {
-    netmailMsgs = navigator.onLine ? await api('/api/netmail') : await idbGetAll('netmail');
-    if (navigator.onLine) await idbPutAll('netmail', netmailMsgs);
-  } catch (e) { netmailMsgs = await idbGetAll('netmail'); }
-  document.getElementById('netmailList').innerHTML = netmailMsgs.length
-    ? netmailMsgs.map((m, idx) => '<div class="msg-row" onclick="openMessage(' + idx + ', \'netmail\')"><div><div class="msg-subj">' + esc(m.subject || '(без темы)') + '</div><div class="area-desc">' + esc(m.from_name) + ' (' + esc(m.from_address) + ') → ' + esc(m.to_name) + '</div></div></div>').join('')
-    : '<div style="padding:12px;color:var(--muted);">Нет писем Netmail.</div>';
+    netmailMsgs = navigator.onLine ? await api("/api/netmail") : await idbGetAll("netmail");
+    if (navigator.onLine) await idbPutAll("netmail", netmailMsgs);
+  } catch (e) { netmailMsgs = await idbGetAll("netmail"); }
+  const readSet = getReadNetmailSet();
+  const myAddrs = [currentUser.ftn_address, currentUser.post_ftn_address].filter(Boolean);
+  document.getElementById("netmailList").innerHTML = netmailMsgs.length
+    ? netmailMsgs.map((m, idx) => {
+        const isIncoming = myAddrs.includes(m.to_address) && !myAddrs.includes(m.from_address);
+        const unread = isIncoming && !readSet.has(Number(m.id));
+        const dt = m.date ? new Date(Number(m.date)).toLocaleString("ru-RU", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "";
+        return "<div class=\"msg-row " + (unread ? "msg-unread" : "") + "\" onclick=\"openMessage(" + idx + ", 'netmail')\"><div style=\"overflow:hidden;text-overflow:ellipsis;\"><div class=\"msg-subj\">" + (unread ? "● " : "") + esc(m.subject || "(без темы)") + "</div><div class=\"area-desc\">" + esc(m.from_name) + " (" + esc(m.from_address) + ") → " + esc(m.to_name) + " (" + esc(m.to_address || "") + ")</div></div><div class=\"area-desc\" style=\"white-space:nowrap;\">" + dt + "</div></div>";
+      }).join("")
+    : "<div style=\"padding:12px;color:var(--muted);\">Нет писем Netmail.</div>";
 }
 
 async function loadAreafix() {
@@ -398,7 +469,7 @@ async function loadUsers() {
     '<div style="padding:10px 0;border-bottom:1px solid var(--border);">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">' +
         '<div><b>' + esc(u.username) + '</b> — ' + esc(u.ftn_name) + ' (' + esc(u.ftn_address) + ') ' + (u.is_admin ? '<span style="color:var(--red);font-weight:bold;">[ADMIN]</span>' : '<span style="color:var(--muted);">[Point]</span>') + ' ' + (u.nooutbound ? '<span style="color:var(--cyan);">[Web]</span>' : '<span style="color:var(--gold);">[FTN]</span>') + '</div>' +
-        '<div style="display:flex;gap:6px;"><button onclick="toggleUserWebMode(\'' + esc(u.ftn_address) + '\', ' + (!u.nooutbound) + ')">Режим Web/FTN</button><button onclick="toggleUserAdmin(' + u.id + ', ' + (!u.is_admin) + ')">' + (u.is_admin ? 'Снять Admin' : 'Сделать Admin') + '</button></div>' +
+        '<div style="display:flex;gap:6px;"><button onclick="toggleUserWebMode(\'' + esc(u.post_ftn_address || u.ftn_address) + '\', ' + (!u.nooutbound) + ')">Режим Web/FTN</button><button onclick="toggleUserAdmin(' + u.id + ', ' + (!u.is_admin) + ')">' + (u.is_admin ? 'Снять Admin' : 'Сделать Admin') + '</button></div>' +
       '</div>' +
       '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
         '<span style="color:var(--muted);">Пост-адрес:</span><input id="paddr_' + u.id + '" value="' + esc(u.post_ftn_address || '') + '" placeholder="2:50/701.2" style="width:130px;margin:0;padding:4px 6px;" /><button onclick="saveUserPostAddr(' + u.id + ')">Сохранить пост-адрес</button>' +
@@ -433,3 +504,12 @@ document.addEventListener('keydown', e => {
 });
 
 (async function() { applyFontSettings(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); updateOnlineIndicator(); if (token && currentUser) enterApp(); })();
+
+(function(){
+  const bg = getComputedStyle(document.body).backgroundColor;
+  if (bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent") {
+    const st = document.createElement("style");
+    st.textContent = "#readView > div:first-child, #areaMsgsView > div:first-child { background-color: " + bg + " !important; box-shadow: 0 -12px 0 " + bg + "; }";
+    document.head.appendChild(st);
+  }
+})(); // gwStickyBg
