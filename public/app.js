@@ -1,3 +1,20 @@
+function showToast(msg, isError) {
+  let el = document.getElementById('gwToast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'gwToast';
+    el.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:9999;padding:10px 16px;border-radius:6px;font-weight:bold;box-shadow:0 4px 14px rgba(0,0,0,0.5);transition:opacity 0.3s;pointer-events:none;max-width:90vw;';
+    document.body.appendChild(el);
+  }
+  el.style.background = isError ? 'var(--red, #d9534f)' : 'var(--header, #1c2b54)';
+  el.style.color = isError ? '#fff' : 'var(--cyan, #5ce1e6)';
+  el.style.border = '1px solid ' + (isError ? '#ff8a8a' : 'var(--cyan, #5ce1e6)');
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => { el.style.opacity = '0'; }, 3000);
+}
+
 const FONT_MAP = {
   gothic: "'Lucida Console', 'Consolas', 'DejaVu Sans Mono', monospace",
   ptmono: "'Courier New', 'Courier', 'Liberation Mono', monospace",
@@ -12,11 +29,39 @@ const FONT_MAP = {
 };
 
 
+let globalRwFirst = localStorage.getItem('gw_rw_first') === '1';
 let globalOnlyUnread = localStorage.getItem('gw_only_unread') === '1';
 
-function onGlobalOnlyUnreadChange(val) {
-  globalOnlyUnread = Boolean(val);
+function syncSettingsMenuState() {
+  const bUnread = document.getElementById('btnMenuOnlyUnread');
+  const bRw = document.getElementById('btnMenuRwFirst');
+  const bKl = document.getElementById('btnMenuKludges');
+  const sSort = document.getElementById('globalSortSelect');
+  if (bUnread) bUnread.classList.toggle('active', globalOnlyUnread);
+  if (bRw) bRw.classList.toggle('active', globalRwFirst);
+  if (bKl) bKl.classList.toggle('active', showKludges);
+  if (sSort) sSort.value = echoSortMode;
+}
+
+function toggleCollapseBox(bodyId, arrowId) {
+  const b = document.getElementById(bodyId);
+  const a = document.getElementById(arrowId);
+  if (!b) return;
+  b.classList.toggle('hidden');
+  if (a) a.textContent = b.classList.contains('hidden') ? '▶' : '▼';
+}
+
+function toggleGlobalRwFirst() {
+  globalRwFirst = !globalRwFirst;
+  localStorage.setItem('gw_rw_first', globalRwFirst ? '1' : '0');
+  syncSettingsMenuState();
+  renderAreas();
+}
+
+function toggleGlobalOnlyUnread() {
+  globalOnlyUnread = !globalOnlyUnread;
   localStorage.setItem('gw_only_unread', globalOnlyUnread ? '1' : '0');
+  syncSettingsMenuState();
   renderAreas();
   if (currentArea) renderAreaMsgs();
   if (Array.isArray(netmailMsgs)) renderNetmail();
@@ -56,7 +101,7 @@ async function markCurrentSectionRead() {
 function toggleSettingsMenu(e) {
   if (e) e.stopPropagation();
   const m = document.getElementById("settingsMenu");
-  if (m) m.classList.toggle("hidden");
+  if (m) { m.classList.toggle("hidden"); if (!m.classList.contains("hidden")) syncSettingsMenuState(); }
 }
 function closeSettingsMenu() {
   const m = document.getElementById("settingsMenu");
@@ -66,7 +111,16 @@ document.addEventListener("click", e => {
   const w = document.getElementById("settingsWrap");
   if (w && !w.contains(e.target)) closeSettingsMenu();
 });
-function toggleFontPanel() { document.getElementById('fontPanel').classList.toggle('hidden'); }
+function scrollToAppTop() {
+  const m = document.querySelector('main');
+  if (m) m.scrollTop = 0;
+  window.scrollTo(0, 0);
+}
+function toggleFontPanel() {
+  const fp = document.getElementById('fontPanel');
+  fp.classList.toggle('hidden');
+  if (!fp.classList.contains('hidden')) scrollToAppTop();
+}
 function applyFontSettings() {
   const cfg = JSON.parse(localStorage.getItem('gw_font_cfg') || '{"family":"gothic","size":"18","tall":"1.15"}');
   const ff = FONT_MAP[cfg.family] || FONT_MAP.gothic; document.documentElement.style.setProperty('--gw-font', ff); document.body.style.fontFamily = ff;
@@ -82,7 +136,7 @@ function saveFontSettings() {
     size: document.getElementById('cfgFontSize').value,
     tall: document.getElementById('cfgFontTall').value
   }));
-  applyFontSettings(); if(document.getElementById("globalOnlyUnread")) document.getElementById("globalOnlyUnread").checked = globalOnlyUnread; if(document.getElementById("globalSortSelect")) document.getElementById("globalSortSelect").value = echoSortMode;
+  applyFontSettings(); syncSettingsMenuState();
 }
 
 const DB_NAME = 'goldweb_offline_db';
@@ -210,8 +264,8 @@ async function enterApp() {
   document.getElementById('mainNav').style.display = 'flex';
   document.getElementById('btnSyncOffline').style.display = 'inline-block';
   const sw = document.getElementById('settingsWrap'); if (sw) sw.style.display = 'inline-block';
-  const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (' → пост: ' + currentUser.post_ftn_address) : '';
-  document.getElementById('userAddr').textContent = '[' + currentUser.ftn_name + ' | ' + currentUser.ftn_address + postInfo + ']';
+  const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (' → ' + currentUser.post_ftn_address) : '';
+  document.getElementById('userAddr').textContent = currentUser.ftn_address + postInfo;
   if (currentUser.is_admin) document.getElementById('tabUsers').classList.remove('hidden');
   await updateOutboxBadge();
   await updateOfflineCacheBadge("all");
@@ -220,6 +274,7 @@ async function enterApp() {
 }
 
 function hideAllViews() {
+  scrollToAppTop();
   ['areasView', 'areaMsgsView', 'readView', 'composeView', 'netmailView', 'areafixView', 'outboxView', 'usersView', 'profileView'].forEach(id => document.getElementById(id).classList.add('hidden'));
   ['tabAreas', 'tabNetmail', 'tabAreafix', 'tabOutbox', 'tabUsers'].forEach(id => document.getElementById(id).classList.remove('active'));
 }
@@ -251,7 +306,15 @@ function renderAreas() {
   const filter = document.getElementById('areaFilter').value.trim().toLowerCase();
   const onlyUnread = globalOnlyUnread;
   const list = document.getElementById('areasList');
-  const filtered = areas.filter(a => (!filter || a.name.toLowerCase().includes(filter) || (a.description || '').toLowerCase().includes(filter)) && (!onlyUnread || (a.unread_msgs && a.unread_msgs > 0)));
+  let filtered = areas.filter(a => (!filter || a.name.toLowerCase().includes(filter) || (a.description || '').toLowerCase().includes(filter)) && (!onlyUnread || (a.unread_msgs && a.unread_msgs > 0)));
+  if (globalRwFirst) {
+    filtered = filtered.slice().sort((a, b) => {
+      const rwA = a.can_write !== false ? 1 : 0;
+      const rwB = b.can_write !== false ? 1 : 0;
+      if (rwA !== rwB) return rwB - rwA;
+      return String(a.name).localeCompare(String(b.name));
+    });
+  }
   if (!filtered.length) { list.innerHTML = '<div style="padding:12px;color:var(--muted);">Нет эхоконференций по фильтру.</div>'; return; }
   list.innerHTML = filtered.map(a => '<div class="area-row" onclick="openArea(' + a.id + ')"><div><div class="area-name">' + esc(a.name) + (a.can_write !== false ? ' <span style="color:var(--green,#4caf50);font-size:0.8em;">[RW]</span>' : ' <span style="color:var(--muted);font-size:0.8em;">[RO]</span>') + '</div><div class="area-desc">' + esc(a.description || '') + '</div></div><span class="badge ' + (a.unread_msgs > 0 ? '' : 'zero') + '">' + (a.unread_msgs || 0) + ' / ' + (a.total_msgs || 0) + '</span></div>').join('');
 }
@@ -474,7 +537,12 @@ async function openMessage(idx, source) {
     const isKludge = line.charCodeAt(0) === 1 || line.startsWith('SEEN-BY:') || line.startsWith('AREA:');
     if (isKludge) return '<div class="line-kludge ' + (showKludges ? '' : 'hidden') + '">' + esc(line.replace(/^\x01/, '@')) + '</div>';
     if (line.trim().startsWith('---') || line.trim().startsWith('* Origin:')) return '<div class="line-origin">' + esc(line) + '</div>';
-    if (/^\s*[A-Za-zА-Яа-я0-9]{0,5}>/.test(line)) return '<div class="line-quote">' + esc(line) + '</div>';
+    const qMatch = line.match(/^\s*[A-Za-zА-Яа-я0-9]{0,5}(>{1,})/);
+    if (qMatch) {
+      const lvl = qMatch[1].length;
+      const qCls = lvl === 1 ? 'line-quote-1' : (lvl === 2 ? 'line-quote-2' : 'line-quote-3');
+      return '<div class="' + qCls + '">' + esc(line) + '</div>';
+    }
     return '<div>' + (esc(line) || '&nbsp;') + '</div>';
   }).join('');
   document.getElementById('readContainer').innerHTML =
@@ -535,34 +603,257 @@ async function markAllAreaRead() {
 }
 
 
+
+function getMsgTemplate() {
+  const def = {
+    replyGreet: 'Привет, <fwho>!\n<fdata> в <fecho> вы писали:',
+    newGreet: 'Привет, All!',
+    sign: '',
+    tearline: 'GoldWeb/jNode'
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem('gw_msg_tpl_' + (currentUser ? currentUser.id : 0)) || 'null');
+    return Object.assign(def, saved || {});
+  } catch (e) { return def; }
+}
+
+function formatRuDateLong(ts) {
+  const d = ts ? new Date(Number(ts)) : new Date();
+  if (isNaN(d.getTime())) return '';
+  const months = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+  return d.getDate() + ' ' + months[d.getMonth()] + ' ' + d.getFullYear() + ' года';
+}
+
+function renderTemplateStr(tplStr, vars) {
+  return String(tplStr || '')
+    .replace(/<data>/gi, vars.data || '')
+    .replace(/<fdata>/gi, vars.fdata || '')
+    .replace(/<fecho>/gi, vars.fecho || '')
+    .replace(/<fwho>/gi, vars.fwho || '');
+}
+
+let replyQuoteBlocks = [];
+let activeReplyBlockIdx = -1;
+
+function addQuoteLevel(line, initials) {
+  const m = line.match(/^(\s*[A-Za-zА-Яа-я0-9]{0,5})(>{1,})(.*)$/);
+  if (m) return ' ' + m[1].trim() + m[2] + '>' + m[3];
+  return ' ' + initials + '> ' + line;
+}
+
+function getQuoteDepthClass(text) {
+  const firstLine = String(text || '').split('\n')[0];
+  const m = firstLine.match(/^\s*[A-Za-zА-Яа-я0-9]{0,5}(>{1,})/);
+  if (!m) return 'line-quote-1';
+  const lvl = m[1].length;
+  return lvl === 1 ? 'line-quote-1' : (lvl === 2 ? 'line-quote-2' : 'line-quote-3');
+}
+
+function setupDotsPlaceholder(ta) {
+  if (!ta || ta._hasDotHandler) return;
+  ta._hasDotHandler = true;
+  ta.addEventListener('keydown', e => {
+    if ((e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') && ta.value === '...') ta.value = '';
+  });
+  ta.addEventListener('input', () => {
+    if (ta.value.startsWith('...') && ta.value.length > 3) ta.value = ta.value.slice(3);
+  });
+}
+
+function commitActiveBlockReply(rerender) {
+  if (activeReplyBlockIdx >= 0 && activeReplyBlockIdx < replyQuoteBlocks.length) {
+    const ta = document.getElementById('qReplyTa_' + activeReplyBlockIdx);
+    if (ta) replyQuoteBlocks[activeReplyBlockIdx].reply = ta.value.replace(/^\.\.\.$/, '').trim();
+  }
+  activeReplyBlockIdx = -1;
+  if (rerender) renderQuoteBlocks();
+}
+
+function openBlockReply(idx, e) {
+  if (e) e.stopPropagation();
+  if (activeReplyBlockIdx === idx) return;
+  commitActiveBlockReply(false);
+  activeReplyBlockIdx = idx;
+  renderQuoteBlocks();
+  setTimeout(() => {
+    const ta = document.getElementById('qReplyTa_' + idx);
+    if (!ta) return;
+    ta.focus();
+    ta.value === '...' ? ta.setSelectionRange(0, 3) : ta.setSelectionRange(ta.value.length, ta.value.length);
+  }, 20);
+}
+
+function removeQuoteBlock(idx) {
+  if (activeReplyBlockIdx === idx) activeReplyBlockIdx = -1;
+  else if (activeReplyBlockIdx > idx) activeReplyBlockIdx--;
+  replyQuoteBlocks.splice(idx, 1);
+  renderQuoteBlocks();
+}
+
+function renderQuoteBlocks() {
+  const box = document.getElementById('quoteBlocksBox');
+  if (!box) return;
+  if (!replyQuoteBlocks.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  box.innerHTML = replyQuoteBlocks.map((b, i) => {
+    const cls = b.type === 'origin' ? 'q-block q-block-origin' : ('q-block ' + getQuoteDepthClass(b.text));
+    const isEd = (activeReplyBlockIdx === i), saved = b.reply || '';
+    let sub = '';
+    if (isEd) {
+      sub = '<div class="q-reply-editor" id="qReplyEd_' + i + '" onclick="event.stopPropagation()">' +
+        '<div class="q-reply-bar"><button type="button" onclick="commitActiveBlockReply(true)" style="padding:2px 8px;font-size:12px !important;">←<span class="hide-mob"> Готово</span></button><span class="hide-mob">Ctrl+Enter или Esc</span></div>' +
+        '<textarea id="qReplyTa_' + i + '" class="q-reply-ta" rows="3">' + (saved ? esc(saved) : '...') + '</textarea></div>';
+    } else if (saved) {
+      sub = '<div class="q-reply-saved" onclick="openBlockReply(' + i + ', event)">' + esc(saved) + '</div>';
+    }
+    return '<div class="q-item-wrap"><div class="' + cls + '" data-qidx="' + i + '" onclick="openBlockReply(' + i + ', event)">' +
+      '<div style="flex:1;min-width:0;">' + esc(b.text) + '</div>' +
+      '<button type="button" class="q-block-del" onclick="event.stopPropagation();removeQuoteBlock(' + i + ')" title="Удалить">✕</button></div>' + sub + '</div>';
+  }).join('');
+
+  box.querySelectorAll('.q-block').forEach(el => {
+    let sx = 0, sy = 0;
+    el.addEventListener('touchstart', e => { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
+    el.addEventListener('touchmove', e => {
+      if (!sx || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+      if (dx < -15 && Math.abs(dx) > Math.abs(dy)) { el.style.transform = 'translateX(' + Math.max(dx, -140) + 'px)'; el.style.opacity = String(Math.max(0.25, 1 + dx / 180)); }
+    }, { passive: true });
+    el.addEventListener('touchend', e => {
+      if (!sx || e.changedTouches.length !== 1) return;
+      const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = 0; sy = 0;
+      if (dx < -60 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        const idx = parseInt(el.getAttribute('data-qidx'), 10);
+        el.style.transform = 'translateX(-100%)'; el.style.opacity = '0';
+        setTimeout(() => removeQuoteBlock(idx), 160);
+      } else { el.style.transform = ''; el.style.opacity = '1'; }
+    }, { passive: true });
+  });
+
+  if (activeReplyBlockIdx >= 0) {
+    const ta = document.getElementById('qReplyTa_' + activeReplyBlockIdx);
+    const ed = document.getElementById('qReplyEd_' + activeReplyBlockIdx);
+    if (ta) {
+      setupDotsPlaceholder(ta);
+      ta.addEventListener('keydown', e => { if (e.key === 'Escape' || (e.ctrlKey && e.key === 'Enter')) { e.preventDefault(); commitActiveBlockReply(true); } });
+    }
+    if (ed) {
+      let esx = 0, esy = 0;
+      ed.addEventListener('touchstart', e => { if (e.touches.length === 1) { esx = e.touches[0].clientX; esy = e.touches[0].clientY; } }, { passive: true });
+      ed.addEventListener('touchend', e => {
+        if (!esx || e.changedTouches.length !== 1) return;
+        const dx = e.changedTouches[0].clientX - esx, dy = e.changedTouches[0].clientY - esy; esx = 0; esy = 0;
+        if (dx < -55 && Math.abs(dx) > Math.abs(dy) * 1.2) commitActiveBlockReply(true);
+      }, { passive: true });
+    }
+  }
+}
+
+
+function toggleFromMenu(e) {
+  if (e) e.stopPropagation();
+  const m = document.getElementById('compFromMenu');
+  if (m) m.classList.toggle('hidden');
+}
+function selectFromName(name) {
+  const inp = document.getElementById('compFromName');
+  const btn = document.getElementById('compFromBtn');
+  const menu = document.getElementById('compFromMenu');
+  if (inp) inp.value = name;
+  if (btn) btn.textContent = name + ' ▾';
+  if (menu) {
+    menu.classList.add('hidden');
+    menu.querySelectorAll('.compose-from-item').forEach(el => {
+      el.classList.toggle('active', el.getAttribute('data-val') === name);
+    });
+  }
+}
+document.addEventListener('click', e => {
+  const wrap = document.getElementById('composeFromWrap');
+  const menu = document.getElementById('compFromMenu');
+  if (menu && wrap && !wrap.contains(e.target)) menu.classList.add('hidden');
+});
+
 function openComposer(mode, replyObj) {
-  composeMode = mode; replyMsgObj = replyObj || null; hideAllViews();
-  document.getElementById('composeView').classList.remove('hidden');
+  composeMode = mode; replyMsgObj = replyObj || null; replyQuoteBlocks = []; activeReplyBlockIdx = -1;
+  hideAllViews(); document.getElementById('composeView').classList.remove('hidden');
   const isNet = mode === 'netmail';
   document.getElementById('composeNetmailFields').classList.toggle('hidden', !isNet);
-  const fWrap = document.getElementById('composeFromWrap'), fSel = document.getElementById('compFromName');
+  const fWrap = document.getElementById('composeFromWrap'), fMenu = document.getElementById('compFromMenu');
   const modList = (currentUser && currentUser.mod_areas) || [];
   const isModHere = !isNet && !(currentUser && currentUser.is_demo) && currentArea && modList.includes(String(currentArea.name).toUpperCase());
-  if (fWrap && fSel) {
+  if (fWrap && fMenu) {
     fWrap.classList.toggle('hidden', !isModHere);
     if (isModHere) {
       const aName = String(currentArea.name).toUpperCase();
-      fSel.innerHTML = [currentUser.ftn_name, "Moderator " + aName, "CoModerator " + aName].map(n => '<option value="' + esc(n) + '">' + esc(n) + '</option>').join("");
+      const names = [currentUser.ftn_name, "Moderator " + aName, "CoModerator " + aName];
+      fMenu.innerHTML = names.map((n, idx) => '<button type="button" class="compose-from-item' + (idx === 0 ? ' active' : '') + '" data-val="' + esc(n) + '" onclick="selectFromName(\'' + esc(n).replace(/'/g, "\\'") + '\')">' + esc(n) + '</button>').join('');
+      selectFromName(names[0]);
+    } else {
+      const inp = document.getElementById('compFromName');
+      if (inp) inp.value = currentUser ? currentUser.ftn_name : '';
     }
   }
   document.getElementById('composeTitle').textContent = isNet ? 'Новое письмо (Netmail)' : ('Новое сообщение в ' + currentArea.name);
+  const tpl = getMsgTemplate(), greetEl = document.getElementById('compGreetInput'), compTextEl = document.getElementById('compText');
+  setupDotsPlaceholder(compTextEl);
+
   if (replyObj) {
     document.getElementById('compToName').value = replyObj.from_name || 'All';
     if (isNet) document.getElementById('compToAddr').value = replyObj.from_address || replyObj.from_ftn_addr || '';
     const subj = replyObj.subject || '';
     document.getElementById('compSubj').value = /^Re:/i.test(subj) ? subj : ('Re: ' + subj);
+    if (greetEl) greetEl.value = renderTemplateStr(tpl.replyGreet, { data: formatRuDateLong(Date.now()), fdata: formatRuDateLong(replyObj.date), fecho: isNet ? 'Netmail' : (currentArea ? currentArea.name : ''), fwho: replyObj.from_name || 'All' }).trim();
+    compTextEl.classList.add('hidden'); compTextEl.value = '';
+
     const initials = (replyObj.from_name || 'XX').split(/\s+/).map(w => w.charAt(0)).join('').slice(0, 2);
-    const raw = (replyObj.message || replyObj.text || '').split(/\r\n|\r|\n/).filter(l => l.charCodeAt(0) !== 1 && !l.startsWith('AREA:') && !l.startsWith('SEEN-BY:') && !l.startsWith('---') && !l.startsWith('* Origin:')).map(l => ' ' + initials + '> ' + l).join('\n');
-    document.getElementById('compText').value = 'Привет, ' + replyObj.from_name + '!\n\n' + raw + '\n\n';
+    const allLines = (replyObj.message || replyObj.text || '').split(/\r\n|\r|\n/).filter(l => l.charCodeAt(0) !== 1 && !l.startsWith('AREA:') && !l.startsWith('SEEN-BY:'));
+    const bodyLines = [], footerLines = [];
+    let inFooter = false;
+    for (const l of allLines) {
+      const tr = l.trim();
+      if (!inFooter && (tr === '--' || tr.startsWith('-- ') || tr.startsWith('---') || tr.startsWith('* Origin:'))) inFooter = true;
+      inFooter ? footerLines.push(l) : bodyLines.push(l);
+    }
+    const getPfx = s => { const m = String(s || '').match(/^\s*([A-Za-zА-Яа-я0-9]{0,5}>{1,})/); return m ? m[1].trim() : ''; };
+    const stripPfx = s => String(s || '').replace(/^\s*[A-Za-zА-Яа-я0-9]{0,5}>{1,}\s*/, '').trim();
+    let idx = 0;
+    while (idx < bodyLines.length && !stripPfx(bodyLines[idx])) idx++;
+    const firstGrp = [];
+    if (idx < bodyLines.length) {
+      const basePfx = getPfx(bodyLines[idx]);
+      while (idx < bodyLines.length && getPfx(bodyLines[idx]) === basePfx) {
+        const clean = stripPfx(bodyLines[idx]);
+        if (!clean) {
+          idx++;
+          if (firstGrp.length > 0) {
+            if (idx < bodyLines.length && getPfx(bodyLines[idx]) === basePfx && /(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}|\d{1,2}\s+[A-Za-zА-Яа-я]{3,10}\s+\d{2,4}|\d{1,2}:\d{2}|писал\(?а?\)?:|wrote:)/i.test(stripPfx(bodyLines[idx]))) {
+              firstGrp.push(addQuoteLevel(bodyLines[idx], initials)); idx++;
+              while (idx < bodyLines.length && getPfx(bodyLines[idx]) === basePfx && !stripPfx(bodyLines[idx])) idx++;
+            }
+            break;
+          }
+          continue;
+        }
+        const hasDt = /(\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}|\d{1,2}\s+[A-Za-zА-Яа-я]{3,10}\s+\d{2,4}|\d{1,2}:\d{2}|писал\(?а?\)?:|wrote:)/i.test(clean);
+        const isGr = /^(привет|здравствуй|добр(ый|ого|ое|ой)|hello|hi[,!\s]|all[,!\s])/i.test(clean);
+        if (firstGrp.length < 3 && (hasDt || isGr)) { firstGrp.push(addQuoteLevel(bodyLines[idx], initials)); idx++; }
+        else break;
+      }
+    }
+    if (firstGrp.length) replyQuoteBlocks.push({ type: 'quote', text: firstGrp.join('\n'), reply: '' });
+    for (; idx < bodyLines.length; idx++) if (stripPfx(bodyLines[idx])) replyQuoteBlocks.push({ type: 'quote', text: addQuoteLevel(bodyLines[idx], initials), reply: '' });
+    const cleanFooter = footerLines.filter(l => l.trim());
+    if (cleanFooter.length) replyQuoteBlocks.push({ type: 'origin', text: cleanFooter.map(l => addQuoteLevel(l, initials)).join('\n'), reply: '' });
+    renderQuoteBlocks();
   } else {
-    document.getElementById('compToName').value = isNet ? '' : 'All'; document.getElementById('compToAddr').value = ''; document.getElementById('compSubj').value = ''; document.getElementById('compText').value = '';
+    renderQuoteBlocks();
+    document.getElementById('compToName').value = isNet ? '' : 'All';
+    document.getElementById('compToAddr').value = ''; document.getElementById('compSubj').value = '';
+    if (greetEl) greetEl.value = renderTemplateStr(tpl.newGreet, { data: formatRuDateLong(Date.now()), fdata: '', fecho: isNet ? 'Netmail' : (currentArea ? currentArea.name : ''), fwho: 'All' }).trim();
+    compTextEl.classList.remove('hidden'); compTextEl.value = '...';
+    setTimeout(() => { compTextEl.focus(); compTextEl.setSelectionRange(0, 3); }, 30);
   }
-  setTimeout(() => { const t = document.getElementById('compText'); if (t) t.focus(); }, 30);
 }
 
 function replyCurrent() { const m = currentMsgs.at(currentMsgIdx); if (m) openComposer(currentArea ? 'echo' : 'netmail', m); }
@@ -576,10 +867,34 @@ async function submitMessage() {
     to_name: document.getElementById('compToName').value.trim() || 'All',
     to_address: document.getElementById('compToAddr').value.trim(),
     subject: document.getElementById('compSubj').value.trim() || '(no subject)',
-    text: document.getElementById('compText').value.trim(),
+    text: (() => {
+      commitActiveBlockReply(false);
+      const tpl = getMsgTemplate();
+      const greetVal = (document.getElementById('compGreetInput') ? document.getElementById('compGreetInput').value : '').trim();
+      const parts = [];
+      if (greetVal) parts.push(greetVal);
+      if (replyQuoteBlocks.length) {
+        const chunks = [];
+        for (const b of replyQuoteBlocks) {
+          chunks.push(b.text);
+          if (b.reply && b.reply.trim()) { chunks.push(''); chunks.push(b.reply.trim()); chunks.push(''); }
+        }
+        while (chunks.length && chunks[0] === '') chunks.shift();
+        while (chunks.length && chunks[chunks.length - 1] === '') chunks.pop();
+        if (chunks.length) parts.push(chunks.join('\n'));
+      } else {
+        const rawUser = document.getElementById('compText').value.replace(/^\.\.\.$/, '').trim();
+        if (rawUser) parts.push(rawUser);
+      }
+      const signText = renderTemplateStr(tpl.sign, { data: formatRuDateLong(Date.now()), fdata: replyMsgObj ? formatRuDateLong(replyMsgObj.date) : '', fecho: currentArea ? currentArea.name : 'Netmail', fwho: replyMsgObj ? (replyMsgObj.from_name || '') : '' }).trim();
+      if (signText) parts.push('--\n' + signText);
+      return parts.join('\n\n');
+    })(),
+    tearline: 'GoldWeb/jNode',
+    origin: (currentUser && currentUser.origin) || '',
     reply_msgid: replyMsgObj ? (replyMsgObj.msgid || '') : ''
   };
-  if (!payload.text) return alert('Введите текст сообщения');
+  if (!payload.text) return showToast('Введите текст сообщения', true);
   const postAddr = currentUser.post_ftn_address || currentUser.ftn_address;
   const mkLoc = msgid => ({
     local_id: 'loc_' + Date.now(), id: Date.now(), echoarea_id: payload.area_id,
@@ -604,7 +919,7 @@ async function submitMessage() {
       switchTab('netmail');
     }
   } catch (e) {
-    if (navigator.onLine) return alert(e.message);
+    if (navigator.onLine) return showToast(e.message, true);
     await idbAddOutbox(payload);
     if (payload.mode === 'echo') await idbSavePending(mkLoc(''));
     await updateOutboxBadge();
@@ -901,7 +1216,7 @@ async function toggleMyWebMode() {
   try {
     const r = await api('/api/webmode', { method: 'POST', body: JSON.stringify({ nooutbound: cb.checked }) });
     alert(r.nooutbound ? 'Web-режим включён (nooutbound=true).' : 'Web-режим выключен (nooutbound=false).');
-  } catch (e) { cb.checked = !cb.checked; alert(e.message); }
+  } catch (e) { cb.checked = !cb.checked; showToast(e.message, true); }
 }
 async function loadAfAreas() {
   const box = document.getElementById('afAreasList');
@@ -939,7 +1254,7 @@ async function toggleAreaSub(areaName, cbEl) {
     const it = afAreasList.find(x => x.name === areaName);
     if (it) it.subscribed = wantSub;
     renderAfAreas();
-  } catch (e) { cbEl.checked = !wantSub; alert(e.message); }
+  } catch (e) { cbEl.checked = !wantSub; showToast(e.message, true); }
   finally { cbEl.disabled = false; }
 }
 
@@ -948,47 +1263,78 @@ async function sendAreafix() {
   if (!link) return;
   try {
     await api('/api/areafix/send', { method: 'POST', body: JSON.stringify({ to_address: link.ftn_address, robot: document.getElementById('afRobot').value, password: document.getElementById('afPassword').value, commands: document.getElementById('afCommands').value }) });
-    alert('Запрос AreaFix отправлен!');
-  } catch (e) { alert(e.message); }
+    showToast('Запрос AreaFix отправлен');
+  } catch (e) { showToast(e.message, true); }
 }
 
 let adminAllAreas = [];
+let expandedUserIds = new Set();
+
+function toggleUserCard(id) {
+  id = Number(id);
+  expandedUserIds.has(id) ? expandedUserIds.delete(id) : expandedUserIds.add(id);
+  const body = document.getElementById('userBody_' + id);
+  const arrow = document.getElementById('userArrow_' + id);
+  if (body) body.classList.toggle('hidden', !expandedUserIds.has(id));
+  if (arrow) arrow.textContent = expandedUserIds.has(id) ? '▼' : '▶';
+}
+
 async function loadUsers() {
   try {
     const users = await api('/api/users');
     if (!adminAllAreas.length) { try { adminAllAreas = await api('/api/areas'); } catch (e) { adminAllAreas = areas || []; } }
+    const adminCount = users.filter(x => x.is_admin).length;
+
     document.getElementById('usersList').innerHTML = users.map(u => {
+      const isOpen = expandedUserIds.has(Number(u.id));
+      const canDemoteAdmin = !u.is_admin || (adminCount > 1 && currentUser && Number(u.id) !== Number(currentUser.id));
       const roSet = new Set((u.ro_areas || ['701.LOCAL']).map(x => String(x).toUpperCase()));
       const boxes = adminAllAreas.map(ar => {
         const up = String(ar.name).toUpperCase();
         return '<label style="display:inline-flex;align-items:center;gap:4px;margin:2px 8px 2px 0;font-size:0.85em;cursor:pointer;">' +
           '<input type="checkbox" class="ro_cb_' + u.id + '" value="' + esc(up) + '" ' + (roSet.has(up) ? 'checked' : '') + ' style="width:auto;margin:0;" />' + esc(up) + '</label>';
       }).join('');
-      return '<div style="padding:10px 0;border-bottom:1px solid var(--border);">' +
-        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">' +
-          '<div><b>' + esc(u.username) + '</b> — ' + esc(u.ftn_name) + ' ' + (u.is_admin ? '<span style="color:var(--red);font-weight:bold;">[ADMIN]</span>' : '<span style="color:var(--muted);">[Point]</span>') + (u.is_demo ? ' <span style="background:var(--red);color:#fff;padding:1px 5px;font-size:0.8em;">[DEMO / БАН]</span>' : '') + '</div>' +
-          '<div style="display:flex;gap:6px;flex-wrap:wrap;"><button onclick="toggleUserWebMode(\'' + esc(u.post_ftn_address || u.ftn_address) + '\', ' + (!u.nooutbound) + ')">Web/FTN</button><button onclick="toggleUserAdmin(' + u.id + ', ' + (!u.is_admin) + ')">' + (u.is_admin ? 'Снять Admin' : 'Admin') + '</button></div>' +
+
+      const adminBtnHtml = canDemoteAdmin
+        ? '<button onclick="toggleUserAdmin(' + u.id + ', ' + (!u.is_admin) + ')">' + (u.is_admin ? 'Снять Admin' : 'Admin') + '</button>'
+        : '';
+
+      return '<div style="border-bottom:1px solid var(--border);">' +
+        '<div onclick="toggleUserCard(' + u.id + ')" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 8px;cursor:pointer;background:rgba(255,255,255,0.02);">' +
+          '<div style="overflow:hidden;text-overflow:ellipsis;">' +
+            '<span id="userArrow_' + u.id + '" style="color:var(--cyan);font-family:monospace;margin-right:6px;">' + (isOpen ? '▼' : '▶') + '</span>' +
+            '<b>' + esc(u.username) + '</b> — ' + esc(u.ftn_name) + ' <span style="color:var(--cyan);">(' + esc(u.ftn_address) + ')</span> ' +
+            (u.is_admin ? '<span style="color:var(--red);font-weight:bold;">[ADMIN]</span>' : '') +
+            (u.is_demo ? ' <span style="background:var(--red);color:#fff;padding:1px 5px;font-size:0.8em;">[DEMO]</span>' : '') +
+          '</div>' +
         '</div>' +
-        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">' +
-          '<span style="color:var(--muted);">FTN:</span><input id="faddr_' + u.id + '" value="' + esc(u.ftn_address || '') + '" style="width:120px;margin:0;padding:4px 6px;" />' +
-          '<span style="color:var(--muted);">Пост:</span><input id="paddr_' + u.id + '" value="' + esc(u.post_ftn_address || '') + '" placeholder="2:50/701.2" style="width:120px;margin:0;padding:4px 6px;" />' +
-          '<button onclick="saveUserPostAddr(' + u.id + ')">Сохр. пост</button>' +
-          '<span style="color:var(--muted);">Lvl:</span><input id="lvl_' + u.id + '" type="number" value="' + esc(u.level) + '" style="width:60px;margin:0;padding:4px 6px;" />' +
-          '<span style="color:var(--muted);">Grp:</span><input id="grp_' + u.id + '" value="' + esc(u.groups) + '" style="width:90px;margin:0;padding:4px 6px;" />' +
-          '<button onclick="saveUserLinkOpts(' + u.id + ')">Сохр. опции</button>' +
-        '</div>' +
-        '<div style="background:rgba(255,255,255,0.03);padding:6px 8px;border:1px solid var(--border);">' +
-          '<label style="display:inline-flex;align-items:center;gap:6px;color:var(--gold);font-weight:bold;cursor:pointer;margin:0 12px 4px 0;">' +
-            '<input type="checkbox" id="demo_cb_' + u.id + '" ' + (u.is_demo ? 'checked' : '') + ' style="width:16px;height:16px;margin:0;" /> Демо-режим (бан: только отмеченные RO-эхи)' +
-          '</label>' +
-          '<button onclick="saveUserDemo(' + u.id + ')">Сохранить демо / адрес / RO</button>' +
-          '<div style="margin-top:4px;max-height:90px;overflow-y:auto;">' + boxes + '</div>' +
+        '<div id="userBody_' + u.id + '" class="' + (isOpen ? '' : 'hidden') + '" style="padding:8px 10px 12px 10px;background:rgba(0,0,0,0.18);">' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">' +
+            '<button onclick="toggleUserWebMode(\'' + esc(u.post_ftn_address || u.ftn_address) + '\', ' + (!u.nooutbound) + ')">' + (u.nooutbound ? 'Режим: Web (nooutbound)' : 'Режим: FTN-пакеты') + '</button>' +
+            adminBtnHtml +
+          '</div>' +
+          '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">' +
+            '<span style="color:var(--muted);">FTN:</span><input id="faddr_' + u.id + '" value="' + esc(u.ftn_address || '') + '" style="width:120px;margin:0;padding:4px 6px;" />' +
+            '<span style="color:var(--muted);">Пост:</span><input id="paddr_' + u.id + '" value="' + esc(u.post_ftn_address || '') + '" placeholder="2:50/701.2" style="width:120px;margin:0;padding:4px 6px;" />' +
+            '<button onclick="saveUserPostAddr(' + u.id + ')">Сохр. пост</button>' +
+            '<span style="color:var(--muted);">Lvl:</span><input id="lvl_' + u.id + '" type="number" value="' + esc(u.level) + '" style="width:60px;margin:0;padding:4px 6px;" />' +
+            '<span style="color:var(--muted);">Grp:</span><input id="grp_' + u.id + '" value="' + esc(u.groups) + '" style="width:90px;margin:0;padding:4px 6px;" />' +
+            '<button onclick="saveUserLinkOpts(' + u.id + ')">Сохр. опции</button>' +
+          '</div>' +
+          '<div style="background:rgba(255,255,255,0.03);padding:6px 8px;border:1px solid var(--border);">' +
+            '<label style="display:inline-flex;align-items:center;gap:6px;color:var(--gold);font-weight:bold;cursor:pointer;margin:0 12px 4px 0;">' +
+              '<input type="checkbox" id="demo_cb_' + u.id + '" ' + (u.is_demo ? 'checked' : '') + ' style="width:16px;height:16px;margin:0;" /> Демо-режим (бан: только отмеченные RO-эхи)' +
+            '</label>' +
+            '<button onclick="saveUserDemo(' + u.id + ')">Сохранить демо / адрес / RO</button>' +
+            '<div style="margin-top:4px;max-height:90px;overflow-y:auto;">' + boxes + '</div>' +
+          '</div>' +
         '</div>' +
       '</div>';
     }).join('');
   } catch (e) { document.getElementById('usersList').innerHTML = '<div style="color:var(--red);">Ошибка загрузки юзеров: ' + esc(e.message) + '</div>'; }
   loadAudit();
 }
+
 async function saveUserDemo(id) {
   try {
     const is_demo = document.getElementById('demo_cb_' + id).checked;
@@ -996,15 +1342,15 @@ async function saveUserDemo(id) {
     const ro_areas = [...document.querySelectorAll('.ro_cb_' + id + ':checked')].map(el => el.value);
     await api('/api/users/' + id + '/demo', { method: 'POST', body: JSON.stringify({ is_demo, ftn_address, ro_areas }) });
     alert('Настройки демо-режима и RO-эх сохранены!'); loadUsers();
-  } catch (e) { alert(e.message); }
+  } catch (e) { showToast(e.message, true); }
 }
 
-async function saveUserPostAddr(id) { try { await api('/api/users/' + id + '/postaddr', { method: 'POST', body: JSON.stringify({ post_ftn_address: document.getElementById('paddr_' + id).value.trim() }) }); alert('Пост-адрес сохранён! Перезайдите в аккаунт.'); loadUsers(); } catch (e) { alert(e.message); } }
-async function toggleUserAdmin(id, a) { try { await api('/api/users/' + id + '/admin', { method: 'POST', body: JSON.stringify({ is_admin: a }) }); loadUsers(); } catch (e) { alert(e.message); } }
-async function saveUserLinkOpts(id) { try { await api('/api/users/' + id + '/linkopts', { method: 'POST', body: JSON.stringify({ level: document.getElementById('lvl_' + id).value, groups: document.getElementById('grp_' + id).value }) }); alert('Сохранено!'); loadUsers(); } catch (e) { alert(e.message); } }
-async function toggleUserWebMode(addr, st) { try { await api('/api/webmode', { method: 'POST', body: JSON.stringify({ ftn_address: addr, nooutbound: st }) }); loadUsers(); } catch (e) { alert(e.message); } }
+async function saveUserPostAddr(id) { try { await api('/api/users/' + id + '/postaddr', { method: 'POST', body: JSON.stringify({ post_ftn_address: document.getElementById('paddr_' + id).value.trim() }) }); alert('Пост-адрес сохранён! Перезайдите в аккаунт.'); loadUsers(); } catch (e) { showToast(e.message, true); } }
+async function toggleUserAdmin(id, a) { try { await api('/api/users/' + id + '/admin', { method: 'POST', body: JSON.stringify({ is_admin: a }) }); loadUsers(); } catch (e) { showToast(e.message, true); } }
+async function saveUserLinkOpts(id) { try { await api('/api/users/' + id + '/linkopts', { method: 'POST', body: JSON.stringify({ level: document.getElementById('lvl_' + id).value, groups: document.getElementById('grp_' + id).value }) }); alert('Сохранено!'); loadUsers(); } catch (e) { showToast(e.message, true); } }
+async function toggleUserWebMode(addr, st) { try { await api('/api/webmode', { method: 'POST', body: JSON.stringify({ ftn_address: addr, nooutbound: st }) }); loadUsers(); } catch (e) { showToast(e.message, true); } }
 async function loadAudit() { try { const d = await api('/api/audit'); document.getElementById('auditLogBox').textContent = (d.lines && d.lines.length) ? d.lines.join('\n') : 'Журнал пуст.'; } catch (e) {} }
-async function createUser() { try { await api('/api/users', { method: 'POST', body: JSON.stringify({ username: document.getElementById('uLogin').value, password: document.getElementById('uPass').value, ftn_address: document.getElementById('uAddr').value, ftn_name: document.getElementById('uName').value, origin: document.getElementById('uOrigin').value, level: document.getElementById('uLevel').value, groups: document.getElementById('uGroups').value, nooutbound: document.getElementById('uNoOutbound').checked, is_admin: document.getElementById('uIsAdmin').checked }) }); alert('Аккаунт создан!'); loadUsers(); } catch (e) { alert(e.message); } }
+async function createUser() { try { await api('/api/users', { method: 'POST', body: JSON.stringify({ username: document.getElementById('uLogin').value, password: document.getElementById('uPass').value, ftn_address: document.getElementById('uAddr').value, ftn_name: document.getElementById('uName').value, origin: document.getElementById('uOrigin').value, level: document.getElementById('uLevel').value, groups: document.getElementById('uGroups').value, nooutbound: document.getElementById('uNoOutbound').checked, is_admin: document.getElementById('uIsAdmin').checked }) }); alert('Аккаунт создан!'); loadUsers(); } catch (e) { showToast(e.message, true); } }
 function esc(s) { return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
 
 document.addEventListener('keydown', e => {
@@ -1023,7 +1369,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-(async function() { applyFontSettings(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=2').then(r => r.update()).catch(() => {}); updateOnlineIndicator(); if (token && currentUser) enterApp(); })();
+(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=2').then(r => r.update()).catch(() => {}); updateOnlineIndicator(); if (token && currentUser) enterApp(); })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
@@ -1036,7 +1382,7 @@ document.addEventListener('keydown', e => {
 
 (function() {
   let sx = 0, sy = 0;
-  document.addEventListener("touchstart", e => {
+  document.addEventListener("touchstart", e => { if (e.target && e.target.closest && e.target.closest("#quoteBlocksBox")) return;
     if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
   }, { passive: true });
   document.addEventListener("touchend", e => {
@@ -1058,9 +1404,15 @@ document.addEventListener('keydown', e => {
 
 let profSelectedMods = new Set();
 async function openProfile() {
+  ['profMainBody', 'profTplBody'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
+  ['profMainArrow', 'profTplArrow'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '▶'; });
   try { const me = await api("/api/me"); if (me.user) { currentUser = me.user; localStorage.setItem("gw_user", JSON.stringify(currentUser)); } } catch (e) {}
   document.getElementById("profName").value = currentUser.ftn_name || "";
   document.getElementById("profOrigin").value = currentUser.origin || "";
+  const tpl = getMsgTemplate();
+  if (document.getElementById("tplReplyGreet")) document.getElementById("tplReplyGreet").value = tpl.replyGreet;
+  if (document.getElementById("tplNewGreet")) document.getElementById("tplNewGreet").value = tpl.newGreet;
+  if (document.getElementById("tplSign")) document.getElementById("tplSign").value = tpl.sign;
   profSelectedMods = new Set((currentUser.mod_areas || []).map(x => String(x).toUpperCase()));
   document.getElementById("profIsMod").checked = profSelectedMods.size > 0;
   toggleProfModBox();
@@ -1092,8 +1444,14 @@ async function saveProfile() {
     const mod_areas = document.getElementById("profIsMod").checked ? [...profSelectedMods] : [];
     const r = await api("/api/me/profile", { method: "POST", body: JSON.stringify({ ftn_name: document.getElementById("profName").value, origin: document.getElementById("profOrigin").value, mod_areas }) });
     if (r.user) { currentUser = r.user; localStorage.setItem("gw_user", JSON.stringify(currentUser)); }
-    const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (" → пост: " + currentUser.post_ftn_address) : "";
-    document.getElementById("userAddr").textContent = "[" + currentUser.ftn_name + " | " + currentUser.ftn_address + postInfo + "]";
-    alert("Профиль сохранён!");
-  } catch (e) { alert(e.message); }
+    const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (" → " + currentUser.post_ftn_address) : "";
+    document.getElementById("userAddr").textContent = currentUser.ftn_address + postInfo;
+    localStorage.setItem('gw_msg_tpl_' + (currentUser ? currentUser.id : 0), JSON.stringify({
+      replyGreet: document.getElementById("tplReplyGreet") ? document.getElementById("tplReplyGreet").value : '',
+      newGreet: document.getElementById("tplNewGreet") ? document.getElementById("tplNewGreet").value : '',
+      sign: document.getElementById("tplSign") ? document.getElementById("tplSign").value : '',
+      tearline: document.getElementById("tplTearline") ? document.getElementById("tplTearline").value.trim() : 'GoldWeb/jNode'
+    }));
+    showToast("Профиль и шаблон сохранены");
+  } catch (e) { showToast(e.message, true); }
 }
