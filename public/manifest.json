@@ -1,21 +1,36 @@
 {
-  "name": "GoldWeb FTN Editor",
+  "id": "/",
+  "name": "GoldWeb — Fidonet Editor",
   "short_name": "GoldWeb",
-  "description": "Offline-ready Fidonet & jNode Web Editor",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0b132b",
+  "background_color": "#0b1021",
   "theme_color": "#1c2541",
   "icons": [
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://w3.org' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='24' fill='%230b132b'/%3E%3Ctext x='64' y='82' font-family='monospace' font-weight='bold' font-size='58' text-anchor='middle' fill='%23f5cb5c'%3EGW%3C/text%3E%3C/svg%3E",
-      "sizes": "128x128",
-      "type": "image/svg+xml"
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "data:image/svg+xml,%3Csvg xmlns='http://w3.org' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='96' fill='%230b132b'/%3E%3Ctext x='256' y='320' font-family='monospace' font-weight='bold' font-size='220' text-anchor='middle' fill='%23f5cb5c'%3EGW%3C/text%3E%3C/svg%3E",
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-512.png",
       "sizes": "512x512",
-      "type": "image/svg+xml"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

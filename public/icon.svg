@@ -1,0 +1,6 @@
+<svg xmlns="http://w3.org" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0b1021"/>
+  <rect x="24" y="24" width="464" height="464" rx="80" fill="none" stroke="#5ce1e6" stroke-width="18"/>
+  <text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" fill="#f5cb5c" font-family="monospace" font-weight="bold" font-size="180">GW</text>
+  <text x="50%" y="78%" dominant-baseline="middle" text-anchor="middle" fill="#5ce1e6" font-family="monospace" font-size="54">FTN</text>
+</svg>
