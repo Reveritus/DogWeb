@@ -346,7 +346,9 @@ replyToMsgid ? ('\x01REPLY: ' + replyToMsgid) : null,
 '\x01CHRS: IBMPC 2',
 '\x01PID: GoldWeb 1.0'
 ].filter(Boolean).join('\r');
-const fullText = kludges + '\r' + bodyText + '\r--- GoldWeb/jNode\r * Origin: ' + String(req.user.origin || req.user.ftn_name).replace(/\s*\(\d+:\d+\/\d+(?:\.\d+)?\)\s*$/, '') + ' (' + postAddr + ')\r';
+const tearline = String(req.body.tearline || 'GoldWeb/jNode').trim();
+const userOrigin = String(req.body.origin || req.user.origin || req.user.ftn_name).replace(/\s*\(\d+:\d+\/\d+(?:\.\d+)?\)\s*$/, '').trim();
+const fullText = kludges + '\r' + bodyText + '\r--- ' + tearline + '\r * Origin: ' + userOrigin + ' (' + postAddr + ')\r';
 const pktBuf = buildPktBuffer({
 fromAddr: postAddr,
 toAddr: NODE_ADDR,
@@ -400,7 +402,8 @@ dest.point ? ('\x01TOPT ' + dest.point) : null,
 '\x01CHRS: IBMPC 2',
 '\x01PID: GoldWeb 1.0'
 ].filter(Boolean).join('\r');
-const fullText = kludges + '\r' + bodyText + '\r--- GoldWeb/jNode\r';
+const tearline = String(req.body.tearline || 'GoldWeb/jNode').trim();
+const fullText = kludges + '\r' + bodyText + '\r--- ' + tearline + '\r';
 const pktBuf = buildPktBuffer({
 fromAddr: postAddr,
 toAddr: NODE_ADDR,
@@ -583,6 +586,12 @@ app.post('/api/users/:id/admin', authMiddleware, async (req, res) => {
     if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
     const targetId = parseInt(req.params.id, 10);
     if (targetId === req.user.id) return res.status(400).json({ error: 'Нельзя снять права администратора с самого себя' });
+    if (!req.body.is_admin) {
+      const cntQ = await pool.query('SELECT COUNT(*)::int AS cnt FROM goldweb_users WHERE is_admin = TRUE');
+      if ((cntQ.rows[0]?.cnt || 0) <= 1) {
+        return res.status(400).json({ error: 'Нельзя снять права с единственного администратора' });
+      }
+    }
     const isAdmin = Boolean(req.body.is_admin);
     await pool.query('UPDATE goldweb_users SET is_admin = $1 WHERE id = $2', [isAdmin, targetId]);
     writeAudit(req.user, 'SET_ADMIN', `target_user_id=${targetId} is_admin=${isAdmin}`);
