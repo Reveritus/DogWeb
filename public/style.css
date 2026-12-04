@@ -327,3 +327,37 @@ header, main, footer {
     padding: 2px 6px !important;
   }
 }
+
+
+/* Редактор текста самой цитаты (розовато-красноватый оттенок поверх синего) */
+.q-quote-editor {
+  margin: 4px 6px 6px 6px;
+  padding: 6px 8px 8px 8px;
+  background: #221326;
+  border: 1px solid rgba(255, 118, 136, 0.35);
+  border-radius: 4px;
+}
+.q-quote-ta {
+  width: 100%;
+  margin: 0 !important;
+  background: #1a0e1e !important;
+  color: var(--gold, #f5cb5c) !important;
+  border: 1px solid rgba(255, 118, 136, 0.25) !important;
+}
+.q-block-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.q-block-edit {
+  background: transparent;
+  border: 1px solid rgba(92, 225, 230, 0.35);
+  color: var(--cyan, #5ce1e6);
+  padding: 1px 6px;
+  font-size: 12px !important;
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0.8;
+}
+.q-block:hover .q-block-edit { opacity: 1; background: rgba(92, 225, 230, 0.12); }
