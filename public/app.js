@@ -80,7 +80,7 @@ async function markCurrentSectionRead() {
         a.last_read_id = a.max_id;
         a.unread_msgs = 0;
         saveEchoForcedUnreadSet(a.id, new Set());
-        if (navigator.onLine) {
+        if (appIsOnline) {
           api('/api/areas/' + a.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: a.max_id }) }).catch(() => {});
         }
       }
@@ -206,24 +206,81 @@ let currentUser = JSON.parse(localStorage.getItem('gw_user') || 'null');
 let areas = [], currentArea = null, currentMsgs = [], currentMsgIdx = -1;
 let netmailMsgs = [], showKludges = false, composeMode = 'echo', replyMsgObj = null, afLinks = [], afAreasList = [];
 
+let appIsOnline = navigator.onLine;
+
+function setAppOnlineState(online) {
+  const next = Boolean(online);
+  const el = document.getElementById('netStatus');
+  if (el) {
+    el.textContent = next ? '● Online' : '● Offline';
+    el.className = 'status-pill ' + (next ? 'online' : 'offline');
+  }
+  if (!appIsOnline && next) {
+    appIsOnline = true;
+    flushOutbox();
+    setTimeout(autoCacheUnreadAreas, 1500);
+  } else {
+    appIsOnline = next;
+  }
+}
+
 async function api(url, opts) {
   opts = opts || {};
   opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
   if (token) opts.headers['Authorization'] = 'Bearer ' + token;
-  const res = await fetch(url, opts);
-  if (res.status === 401 && url !== '/api/login') { logout(true); throw new Error('Сессия истекла'); }
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Ошибка запроса');
-  return data;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4500);
+  opts.signal = ctrl.signal;
+  try {
+    const res = await fetch(url, opts);
+    clearTimeout(timer);
+    setAppOnlineState(true);
+    if (res.status === 401 && url !== '/api/login') { logout(true); throw new Error('Сессия истекла'); }
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Ошибка запроса');
+    return data;
+  } catch (err) {
+    clearTimeout(timer);
+    if (err.name === 'AbortError' || err instanceof TypeError || !navigator.onLine) {
+      setAppOnlineState(false);
+    }
+    throw err;
+  }
+}
+
+async function probeNetworkStatus() {
+  if (document.visibilityState === 'hidden') return;
+  if (!navigator.onLine) {
+    setAppOnlineState(false);
+    return;
+  }
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 2000);
+  try {
+    const res = await fetch('/api/me?ping=' + Date.now(), {
+      method: 'GET',
+      headers: token ? { 'Authorization': 'Bearer ' + token } : {},
+      cache: 'no-store',
+      signal: ctrl.signal
+    });
+    clearTimeout(t);
+    setAppOnlineState(Boolean(res && res.status > 0));
+  } catch (e) {
+    clearTimeout(t);
+    setAppOnlineState(false);
+  }
 }
 
 function updateOnlineIndicator() {
-  const el = document.getElementById('netStatus');
-  if (navigator.onLine) { el.textContent = '● Online'; el.className = 'status-pill online'; flushOutbox(); setTimeout(autoCacheUnreadAreas, 2000); }
-  else { el.textContent = '● Offline'; el.className = 'status-pill offline'; }
+  if (!navigator.onLine) setAppOnlineState(false);
+  else probeNetworkStatus();
 }
 window.addEventListener('online', updateOnlineIndicator);
 window.addEventListener('offline', updateOnlineIndicator);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') probeNetworkStatus();
+});
+setInterval(probeNetworkStatus, 5000);
 
 async function sha256Hex(str) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
@@ -269,14 +326,20 @@ async function enterApp() {
   if (currentUser.is_admin) document.getElementById('tabUsers').classList.remove('hidden');
   await updateOutboxBadge();
   await updateOfflineCacheBadge("all");
-  if (navigator.onLine) api("/api/netmail").then(l => { netmailMsgs = l; updateNetmailBadge(l); }).catch(() => {});
+  if (appIsOnline) api("/api/netmail").then(l => { netmailMsgs = l; updateNetmailBadge(l); }).catch(() => {});
   switchTab('areas');
 }
 
 function hideAllViews() {
-  scrollToAppTop();
-  ['areasView', 'areaMsgsView', 'readView', 'composeView', 'netmailView', 'areafixView', 'outboxView', 'usersView', 'profileView'].forEach(id => document.getElementById(id).classList.add('hidden'));
-  ['tabAreas', 'tabNetmail', 'tabAreafix', 'tabOutbox', 'tabUsers'].forEach(id => document.getElementById(id).classList.remove('active'));
+  try { scrollToAppTop(); } catch (e) {}
+  ['areasView', 'areaMsgsView', 'readView', 'composeView', 'netmailView', 'areafixView', 'outboxView', 'usersView', 'profileView'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  });
+  ['tabAreas', 'tabNetmail', 'tabAreafix', 'tabOutbox', 'tabUsers'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active');
+  });
 }
 
 async function switchTab(tab) {
@@ -290,15 +353,28 @@ async function switchTab(tab) {
 }
 
 async function loadAreas() {
-  const cached = await idbGetAll("areas");
-  if (cached.length) { areas = cached; renderAreas(); }
+  const lsKey = 'gw_areas_cache_' + (currentUser ? currentUser.id : 0);
   try {
-    areas = await api("/api/areas");
-    idbPutAll("areas", areas);
+    const lsCached = JSON.parse(localStorage.getItem(lsKey) || '[]');
+    if (lsCached.length) { areas = lsCached; renderAreas(); }
+  } catch (e) {}
+
+  try {
+    const cached = await idbGetAll("areas");
+    if (cached.length && !areas.length) { areas = cached; renderAreas(); }
+  } catch (e) {}
+
+  try {
+    const freshAreas = await api("/api/areas");
+    areas = freshAreas.map(a => Object.assign({}, a, { can_write: a.can_write !== false }));
+    try { localStorage.setItem(lsKey, JSON.stringify(areas)); } catch (e) {}
+    await idbPutAll("areas", areas);
     renderAreas();
     setTimeout(autoCacheUnreadAreas, 1200);
   } catch (e) {
-    if (!areas.length) document.getElementById("areasList").innerHTML = "<div style=\"padding:12px;color:var(--red);\">Ошибка загрузки эх: " + esc(e.message) + "</div>";
+    if (!areas.length) {
+      document.getElementById("areasList").innerHTML = "<div style=\"padding:12px;color:var(--red);\">Ошибка загрузки эх: " + esc(e.message) + "</div>";
+    }
   }
 }
 
@@ -318,42 +394,12 @@ function renderAreas() {
   if (!filtered.length) { list.innerHTML = '<div style="padding:12px;color:var(--muted);">Нет эхоконференций по фильтру.</div>'; return; }
   list.innerHTML = filtered.map(a => '<div class="area-row" onclick="openArea(' + a.id + ')"><div><div class="area-name">' + esc(a.name) + (a.can_write !== false ? ' <span style="color:var(--green,#4caf50);font-size:0.8em;">[RW]</span>' : ' <span style="color:var(--muted);font-size:0.8em;">[RO]</span>') + '</div><div class="area-desc">' + esc(a.description || '') + '</div></div><span class="badge ' + (a.unread_msgs > 0 ? '' : 'zero') + '">' + (a.unread_msgs || 0) + ' / ' + (a.total_msgs || 0) + '</span></div>').join('');
 }
-async function openArea(areaId) {
-  currentArea = areas.find(a => Number(a.id) === Number(areaId)); expandedEchoThreads.clear();
-  if (!currentArea) return;
-  hideAllViews(); document.getElementById("areaMsgsView").classList.remove("hidden");
-  document.getElementById("currentAreaTitle").textContent = currentArea.name;
-  currentMsgs = await mergePending(areaId, await idbGetByArea(areaId));
-  renderAreaMsgs();
-  updateOfflineCacheBadge('echo', areaId);
-  if (navigator.onLine) {
-    try {
-      const fresh = await api("/api/areas/" + areaId + "/messages?limit=150");
-      await idbPutAll("messages", fresh);
-      updateOfflineCacheBadge("echo", areaId);
-      if (currentArea && Number(currentArea.id) === Number(areaId)) {
-        currentMsgs = await mergePending(areaId, fresh);
-        renderAreaMsgs();
-      }
-    } catch (e) {}
-  }
-}
+let echoThreadMode = true, expandedEchoThreads = new Set(), echoSelectMode = false, selectedEchoIds = new Set();
 
 
-function getEchoForcedUnreadSet(areaId) {
-  try { return new Set(JSON.parse(localStorage.getItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId) || '[]').map(Number)); }
-  catch (e) { return new Set(); }
-}
-function saveEchoForcedUnreadSet(areaId, setObj) {
-  localStorage.setItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId, JSON.stringify([...setObj].slice(-500)));
-}
-function isEchoMsgUnread(m, lr, forcedSet) {
-  return !m.is_pending && (Number(m.id) > lr || forcedSet.has(Number(m.id)));
-}
 
 let echoSortMode = localStorage.getItem('gw_echo_sort') || 'newest';
 let nmSortMode = localStorage.getItem('gw_nm_sort') || 'newest';
-
 
 function changeGlobalSortMode(val) {
   echoSortMode = val;
@@ -363,62 +409,6 @@ function changeGlobalSortMode(val) {
   if (currentArea) renderAreaMsgs();
   if (Array.isArray(netmailMsgs)) renderNetmail();
 }
-
-function changeSortMode(scope, val) {
-  if (scope === 'echo') {
-    echoSortMode = val;
-    localStorage.setItem('gw_echo_sort', val);
-    renderAreaMsgs();
-  } else {
-    nmSortMode = val;
-    localStorage.setItem('gw_nm_sort', val);
-    renderNetmail();
-  }
-}
-
-function sortMsgItems(items, mode) {
-  const arr = items.slice();
-  if (mode === 'oldest') {
-    return arr.sort((a, b) => Number(a.m.id || 0) - Number(b.m.id || 0));
-  }
-  if (mode === 'date_desc') {
-    return arr.sort((a, b) => Number(b.m.date || 0) - Number(a.m.date || 0));
-  }
-  if (mode === 'subj') {
-    return arr.sort((a, b) => {
-      const sa = String(a.m.subject || '').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim();
-      const sb = String(b.m.subject || '').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim();
-      return sa.localeCompare(sb, 'ru') || (Number(b.m.id || 0) - Number(a.m.id || 0));
-    });
-  }
-  // newest (по умолчанию: сначала новые)
-  return arr.sort((a, b) => Number(b.m.id || 0) - Number(a.m.id || 0));
-}
-
-function sortThreadGroups(entries, mode) {
-  return entries.sort((a, b) => {
-    const itemsA = a[1], itemsB = b[1];
-    if (mode === 'subj') {
-      return a[0].localeCompare(b[0], 'ru');
-    }
-    if (mode === 'oldest') {
-      const minA = Math.min(...itemsA.map(x => Number(x.m.id || 0)));
-      const minB = Math.min(...itemsB.map(x => Number(x.m.id || 0)));
-      return minA - minB;
-    }
-    if (mode === 'date_desc') {
-      const maxDateA = Math.max(...itemsA.map(x => Number(x.m.date || 0)));
-      const maxDateB = Math.max(...itemsB.map(x => Number(x.m.date || 0)));
-      return maxDateB - maxDateA;
-    }
-    // newest: по самому свежему сообщению в цепочке
-    const maxA = Math.max(...itemsA.map(x => Number(x.m.id || 0)));
-    const maxB = Math.max(...itemsB.map(x => Number(x.m.id || 0)));
-    return maxB - maxA;
-  });
-}
-
-let echoThreadMode = true, expandedEchoThreads = new Set(), echoSelectMode = false, selectedEchoIds = new Set();
 
 function toggleEchoSelectMode() {
   echoSelectMode = !echoSelectMode;
@@ -468,6 +458,86 @@ function toggleEchoThread(key) {
   expandedEchoThreads.has(key) ? expandedEchoThreads.delete(key) : expandedEchoThreads.add(key);
   renderAreaMsgs();
 }
+
+function getEchoForcedUnreadSet(areaId) {
+  try { return new Set(JSON.parse(localStorage.getItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId) || '[]').map(Number)); }
+  catch (e) { return new Set(); }
+}
+function saveEchoForcedUnreadSet(areaId, setObj) {
+  localStorage.setItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId, JSON.stringify([...setObj].slice(-500)));
+}
+function isEchoMsgUnread(m, lr, forcedSet) {
+  return !m.is_pending && (Number(m.id) > lr || forcedSet.has(Number(m.id)));
+}
+function sortMsgItems(items, mode) {
+  const arr = items.slice();
+  if (mode === 'oldest') return arr.sort((a, b) => Number(a.m.id || 0) - Number(b.m.id || 0));
+  if (mode === 'date_desc') return arr.sort((a, b) => Number(b.m.date || 0) - Number(a.m.date || 0));
+  if (mode === 'subj') {
+    return arr.sort((a, b) => {
+      const sa = String(a.m.subject || '').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim();
+      const sb = String(b.m.subject || '').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim();
+      return sa.localeCompare(sb, 'ru') || (Number(b.m.id || 0) - Number(a.m.id || 0));
+    });
+  }
+  return arr.sort((a, b) => Number(b.m.id || 0) - Number(a.m.id || 0));
+}
+function sortThreadGroups(entries, mode) {
+  return entries.sort((a, b) => {
+    const itemsA = a[1], itemsB = b[1];
+    if (mode === 'subj') return a[0].localeCompare(b[0], 'ru');
+    if (mode === 'oldest') return Math.min(...itemsA.map(x => Number(x.m.id || 0))) - Math.min(...itemsB.map(x => Number(x.m.id || 0)));
+    if (mode === 'date_desc') return Math.max(...itemsB.map(x => Number(x.m.date || 0))) - Math.max(...itemsA.map(x => Number(x.m.date || 0)));
+    return Math.max(...itemsB.map(x => Number(x.m.id || 0))) - Math.max(...itemsA.map(x => Number(x.m.id || 0)));
+  });
+}
+
+async function openArea(areaId) {
+  const numId = Number(areaId);
+  currentArea = areas.find(a => Number(a.id) === numId) || { id: numId, name: 'Эха #' + numId, last_read_id: 0 };
+  expandedEchoThreads.clear();
+  echoSelectMode = false;
+  selectedEchoIds.clear();
+  try { updateEchoActionBtn(); } catch (e) {}
+  if (document.getElementById("btnEchoSelectMode")) document.getElementById("btnEchoSelectMode").classList.remove("active");
+
+  hideAllViews();
+  document.getElementById("areaMsgsView").classList.remove("hidden");
+  document.getElementById("currentAreaTitle").textContent = currentArea.name;
+  currentMsgs = [];
+  renderAreaMsgs();
+
+  try {
+    if (!idb) await openIdb();
+    if (!areas.length) {
+      areas = await idbGetAll("areas");
+      const found = areas.find(a => Number(a.id) === numId);
+      if (found) {
+        currentArea = found;
+        document.getElementById("currentAreaTitle").textContent = currentArea.name;
+      }
+    }
+    const cachedMsgs = await idbGetByArea(numId);
+    currentMsgs = await mergePending(numId, cachedMsgs);
+    renderAreaMsgs();
+    updateOfflineCacheBadge('echo', numId);
+  } catch (e) {}
+
+  try {
+    const fresh = await api("/api/areas/" + numId + "/messages?limit=150");
+      await idbPutAll("messages", fresh);
+      if (currentArea && Number(currentArea.id) === numId) {
+        currentMsgs = await mergePending(numId, fresh);
+        renderAreaMsgs();
+        updateOfflineCacheBadge('echo', numId);
+      }
+  } catch (e) {
+    if (!currentMsgs.length) {
+      document.getElementById('msgsList').innerHTML = '<div style="padding:12px;color:var(--red);">Ошибка: ' + esc(e.message || String(e)) + '</div>';
+    }
+  }
+}
+
 function renderAreaMsgs() {
   const list = document.getElementById('msgsList');
   if (!currentMsgs.length) { list.innerHTML = '<div style="padding:12px;color:var(--muted);">В этой эхе пока нет сообщений.</div>'; return; }
@@ -564,7 +634,7 @@ async function openMessage(idx, source) {
   }
   if (currentArea && !m.is_pending && Number(m.id) > Number(currentArea.last_read_id || 0)) {
     currentArea.last_read_id = m.id;
-    if (navigator.onLine) api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: m.id }) }).catch(() => {});
+    if (appIsOnline) api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: m.id }) }).catch(() => {});
   }
 }
 
@@ -599,7 +669,7 @@ async function markAllAreaRead() {
   currentArea.last_read_id = maxId;
   saveEchoForcedUnreadSet(currentArea.id, new Set());
   renderAreaMsgs();
-  if (navigator.onLine) await api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: maxId }) });
+  if (appIsOnline) await api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: maxId }) });
 }
 
 
@@ -902,7 +972,7 @@ async function submitMessage() {
     date: Date.now(), subject: payload.subject, message: payload.text,
     msgid: msgid || '', is_pending: true
   });
-  if (!navigator.onLine) {
+  if (!appIsOnline) {
     await idbAddOutbox(payload);
     if (payload.mode === 'echo') await idbSavePending(mkLoc(''));
     await updateOutboxBadge();
@@ -919,7 +989,7 @@ async function submitMessage() {
       switchTab('netmail');
     }
   } catch (e) {
-    if (navigator.onLine) return showToast(e.message, true);
+    if (appIsOnline) return showToast(e.message, true);
     await idbAddOutbox(payload);
     if (payload.mode === 'echo') await idbSavePending(mkLoc(''));
     await updateOutboxBadge();
@@ -989,7 +1059,7 @@ async function autoCacheUnreadAreas() {
   try {
     const unreadAreas = areas.filter(a => Number(a.unread_msgs || 0) > 0);
     for (const a of unreadAreas) {
-      if (!navigator.onLine) break;
+      if (!appIsOnline) break;
       const cached = await idbGetByArea(Number(a.id));
       const maxCachedId = cached.length ? Number(cached[cached.length - 1].id || 0) : 0;
       const serverMaxId = Number(a.max_id || 0);
@@ -1008,12 +1078,14 @@ async function autoCacheUnreadAreas() {
 }
 
 async function syncAllOffline() {
-  if (!navigator.onLine) return showToast('Нет подключения к сети', true);
+  if (!appIsOnline) return showToast('Нет подключения к сети', true);
   const btn = document.getElementById('btnSyncOffline');
   const prevHtml = btn ? btn.innerHTML : 'Офлайн';
   if (btn) btn.innerHTML = 'Кэш <span style="color:var(--cyan);font-weight:bold;">...</span>';
   try {
-    areas = await api('/api/areas');
+    const freshSyncAreas = await api('/api/areas');
+    areas = freshSyncAreas.map(a => Object.assign({}, a, { can_write: a.can_write !== false }));
+    try { localStorage.setItem('gw_areas_cache_' + (currentUser ? currentUser.id : 0), JSON.stringify(areas)); } catch (e) {}
     await idbPutAll('areas', areas);
     for (let i = 0; i < areas.length; i++) {
       if (btn) btn.innerHTML = 'Кэш <span style="color:var(--cyan);font-weight:bold;">' + (i + 1) + '/' + areas.length + '</span>';
@@ -1369,7 +1441,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=2').then(r => r.update()).catch(() => {}); updateOnlineIndicator(); if (token && currentUser) enterApp(); })();
+(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=2').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) enterApp(); })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
