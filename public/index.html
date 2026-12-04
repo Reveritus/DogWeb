@@ -43,7 +43,7 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
 </head>
 <body>
 <header>
-  <div class="brand">GoldWeb <span id="userAddr" style="color:var(--cyan);"></span></div>
+  <div class="brand" style="cursor:pointer;user-select:none;" onclick="if(token&&currentUser)switchTab('areas')" title="На начальный экран">GoldWeb <span id="userAddr" style="color:var(--cyan);"></span></div>
   <div class="nav-tabs" id="mainNav" style="display:none;">
     <button id="tabAreas" class="active" onclick="switchTab('areas')">Эхи</button>
     <button id="tabNetmail" onclick="switchTab('netmail')">Нетмейл (<span id="nmUnreadCount">0</span>)</button>
@@ -67,10 +67,13 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
       <option value="date_desc">По дате</option>
       <option value="subj">По теме</option>
     </select>
-    <button id="btnMenuKludges" onclick="closeSettingsMenu();toggleKludges()" style="text-align:left;width:100%;margin:0;">Кладжи</button>
+    <button id="btnMenuUndoQuote" class="hidden" onclick="event.stopPropagation();undoQuoteBlock()" style="text-align:left;width:100%;margin:0;color:var(--gold,#f5cb5c);">Откат</button>
+    <button id="btnMenuKludges" onclick="event.stopPropagation();toggleKludges()" style="text-align:left;width:100%;margin:0;">Кладжи</button>
     <button onclick="closeSettingsMenu();switchTab('profile')" style="text-align:left;width:100%;margin:0;">Профиль</button>
     <button onclick="closeSettingsMenu();toggleFontPanel()" style="text-align:left;width:100%;margin:0;">Шрифт</button>
     <button id="tabUsers" class="hidden" onclick="closeSettingsMenu();switchTab('users')" style="text-align:left;width:100%;margin:0;">Пойнты</button>
+    <button id="tabHelp" onclick="closeSettingsMenu();switchTab('help')" style="text-align:left;width:100%;margin:0;">Помощь</button>
+    <button id="tabAbout" onclick="closeSettingsMenu();switchTab('about')" style="text-align:left;width:100%;margin:0;">О программе</button>
     <button onclick="closeSettingsMenu();markCurrentSectionRead()" style="text-align:left;width:100%;margin:0;border-top:1px solid var(--border,#333);padding-top:6px;">Прочитать все</button>
   </div>
 </div>
@@ -148,7 +151,7 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
       <button onclick="backFromRead()">← Список (Esc)</button>
       <button onclick="navMsg(-1)">← Пред (P)</button>
       <button onclick="navMsg(1)">След (N) →</button>
-      <button class="primary" style="margin-left:16px !important;" onclick="replyCurrent()">Ответить (R)</button> <button id="btnReadMarkUnread" style="margin-left:auto !important;" onclick="markCurrentUnread()">Пометить новым</button>
+      <button class="primary" style="margin-left:16px !important;" onclick="replyCurrent()">Ответить (R)</button> <button id="btnReadRepeatNm" class="hidden" onclick="repeatNetmailCurrent()">Повторить</button> <button id="btnReadMarkUnread" style="margin-left:auto !important;" onclick="markCurrentUnread()">Пометить новым</button>
     </div>
     <div id="readContainer"></div>
   </div>
@@ -168,9 +171,11 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
               <button type="button" id="compFromBtn" onclick="toggleFromMenu(event)" class="compose-from-btn">Имя ▾</button>
               <div id="compFromMenu" class="compose-from-menu hidden"></div>
             </div>
-            <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+            <div id="composeToWrap" style="display:flex;align-items:center;gap:6px;margin-bottom:2px;position:relative;">
               <span style="color:var(--cyan);font-size:0.9em;">Кому:</span>
-              <input id="compToName" class="compose-flat-input" placeholder="All или имя" />
+              <input id="compToName" class="compose-flat-input" placeholder="All или имя" style="flex:1;min-width:0;" />
+              <button type="button" onclick="toggleToMenu(event)" class="compose-from-btn" style="padding:2px 8px !important;flex-shrink:0;" title="Выбрать адресата">▾</button>
+              <div id="compToMenu" class="compose-from-menu hidden" style="left:45px;max-height:220px;overflow-y:auto;"></div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <span style="color:var(--cyan);font-size:0.9em;">Тема:</span>
@@ -263,7 +268,8 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
         </div>
         <div id="profMainBody" class="hidden" style="margin-top:10px;">
           <div style="margin-bottom:8px;"><label style="color:var(--muted);">Основное имя (From):</label><input id="profName" placeholder="Ваше имя в FTN" /></div>
-          <div style="margin-bottom:10px;"><label style="color:var(--muted);">Origin (подпись станции):</label><input id="profOrigin" placeholder="Origin" /></div>
+          <div style="margin-bottom:8px;"><label style="color:var(--muted);">Origin (подпись станции):</label><input id="profOrigin" placeholder="Origin" /></div>
+          <div style="margin-bottom:10px;"><label style="color:var(--muted);">Alias (другие FTN-адреса через запятую):</label><input id="profAliases" placeholder="2:5053/51.401, 2:5020/123.4" /></div>
           <div style="padding:8px 0;border-top:1px solid var(--border);margin-top:8px;">
             <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--cyan);font-weight:bold;">
               <input type="checkbox" id="profIsMod" onchange="toggleProfModBox()" style="width:18px;height:18px;margin:0;" />
@@ -300,10 +306,41 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
           </div>
         </div>
 
+        
+        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+          <div onclick="toggleCollapseBox('profCrossBody', 'profCrossArrow')" style="display:flex;align-items:center;cursor:pointer;padding:4px 0;">
+            <span id="profCrossArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+            <h3 style="color:var(--gold);margin:0;">Кросс-постная папка (Фильтры)</h3>
+          </div>
+          <div id="profCrossBody" class="hidden" style="margin-top:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span style="font-size:0.85em;color:var(--muted);">Макросы: <code>%ME%</code>, <code>%ADDR%</code>, <code>%ALIAS%</code></span>
+              <button type="button" class="primary" onclick="addNewCrosspostFolder()" style="padding:4px 10px;">+ Добавить папку</button>
+            </div>
+            <div id="cpFoldersContainer"></div></div>
+        </div>
+
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;">
           <button class="primary" onclick="saveProfile()">Сохранить профиль</button>
           <button id="btnLogout" onclick="logout()" style="width:auto;background:var(--red,#ff6b6b);color:#0a1124;font-weight:bold;border-color:var(--red,#ff6b6b);">Выход</button>
         </div>
+      </div>
+    </div>
+    <div id="helpView" class="hidden">
+      <div class="card" style="line-height:1.55;">
+        <h3 style="color:var(--gold);margin-top:0;">Справка по управлению GoldWeb</h3>
+        <div id="helpContent"></div>
+      </div>
+    </div>
+    <div id="aboutView" class="hidden">
+      <div class="card" style="text-align:center;padding:24px 16px;line-height:1.5;">
+        <div id="aboutTitle" style="color:var(--gold);font-size:1.35em;font-weight:bold;"></div>
+        <div style="height:2em;"></div>
+        <div id="aboutSub1" style="color:var(--cyan);font-weight:bold;"></div>
+        <div id="aboutSub2" style="color:var(--text);"></div>
+        <div id="aboutSub3" style="color:var(--gold);margin-top:6px;"></div>
+        <div style="height:2em;"></div>
+        <div id="aboutCopy" style="color:var(--muted);font-size:0.95em;"></div>
       </div>
     </div>
     <div id="usersView" class="hidden">
@@ -342,6 +379,6 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
 <footer>
   <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — кладжи, Esc — назад</span>
 </footer>
-<script src="/app.js?v=1796348071476"></script>
+<script src="/app.js?v=1796403852962"></script>
 </body>
 </html>

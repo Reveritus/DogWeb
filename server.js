@@ -153,6 +153,70 @@ function buildPktBuffer(opts) {
   return Buffer.concat([hdr, msgHdr, dateBuf, toBuf, fromBuf, subjBuf, bodyBuf, endBuf]);
 }
 
+
+
+
+const CP866_TBL = 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмноп░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀рстуфхцчшщъыьэюяЁёЄєЇїЎў°∙·√№¤■\u00a0';
+const CP437_TBL = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0';
+const CP866_MAP = new Map([...CP866_TBL].map((c, i) => [c, 0x80 + i]));
+const CP437_MAP = new Map([...CP437_TBL].map((c, i) => [c, 0x80 + i]));
+
+function strToBytesByMap(str, map) {
+  const bytes = [];
+  for (const ch of str) {
+    const c = ch.charCodeAt(0);
+    if (c < 0x80) bytes.push(c);
+    else if (map.has(ch)) bytes.push(map.get(ch));
+    else return null;
+  }
+  return new Uint8Array(bytes);
+}
+
+function decodeByTbl(bytes, tbl) {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i];
+    out += b < 0x80 ? String.fromCharCode(b) : tbl[b - 0x80];
+  }
+  return out;
+}
+
+function fixSingleLineMojibake(line) {
+  if (!line || typeof line !== 'string') return line;
+
+  // Шаг А: если строка содержит UTF-8, прочитанный как CP866 ("╨Я╨╛..." или "├Е╬▒...")
+  if (/[╨╤├╬┬╧┼╞╟╚╔╩╦╠═╥╙╘╒╓╫╪┘┌]/.test(line)) {
+    const b866 = strToBytesByMap(line, CP866_MAP);
+    if (b866) {
+      try {
+        const step1 = new TextDecoder('utf-8', { fatal: true }).decode(b866);
+        if (/[А-Яа-яЁё]{2,}/.test(step1)) return step1;
+        // Шаг Б: внутри step1 оказался CP866, прочитанный как IBMPC (CP437)
+        const b437 = strToBytesByMap(step1, CP437_MAP);
+        if (b437) {
+          const step2 = decodeByTbl(b437, CP866_TBL);
+          if (/[А-Яа-яЁё]{2,}/.test(step2)) return step2;
+        }
+      } catch (e) {}
+    }
+  }
+
+  // Прямой случай: CP866, прочитанный как CP437 без двойного UTF-8
+  if (/[├╬┬╧┼┤╡╢╖╕╣║╗╝╜╛┐└┴├─╞╟╚╔╩╦╠═╨╤╥╙╘╒╓╫╪┘┌]/.test(line)) {
+    const b437 = strToBytesByMap(line, CP437_MAP);
+    if (b437) {
+      const fixed = decodeByTbl(b437, CP866_TBL);
+      if (/[А-Яа-яЁё]{2,}/.test(fixed)) return fixed;
+    }
+  }
+  return line;
+}
+
+function fixFidoMojibake(str) {
+  if (!str || typeof str !== 'string') return str;
+  return str.split(/\r?\n/).map(fixSingleLineMojibake).join('\n');
+}
+
 function writePktToInbound(pktBuffer) {
   const name = 'sinb' + Date.now() + Math.floor(Math.random() * 1000);
   const tmpFile = path.join(INBOUND_DIR, name + '.tmp');
@@ -283,7 +347,12 @@ app.get('/api/areas/:id/messages', authMiddleware, async (req, res) => {
       'FROM echomail WHERE echoarea_id = $1 ' + whereExtra + ' ORDER BY id DESC LIMIT $2',
       params
     );
-    res.json(q.rows.reverse());
+    res.json(q.rows.reverse().map(r => Object.assign({}, r, {
+      from_name: fixFidoMojibake(r.from_name),
+      to_name: fixFidoMojibake(r.to_name),
+      subject: fixFidoMojibake(r.subject),
+      message: fixFidoMojibake(r.message)
+    })));
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -343,7 +412,7 @@ const kludges = [
 'AREA:' + areaName,
 '\x01MSGID: ' + msgid,
 replyToMsgid ? ('\x01REPLY: ' + replyToMsgid) : null,
-'\x01CHRS: IBMPC 2',
+'\x01CHRS: CP866 2',
 '\x01PID: GoldWeb 1.0'
 ].filter(Boolean).join('\r');
 const tearline = String(req.body.tearline || 'GoldWeb/jNode').trim();
@@ -365,6 +434,27 @@ res.json({ ok: true, pkt: pktFile, msgid: msgid });
 res.status(500).json({ error: e.message });
 }
 });
+
+app.get('/api/sent', authMiddleware, async (req, res) => {
+  try {
+    const addrs = [req.user.ftn_address, getPostAddr(req.user)].filter(Boolean).map(a => String(a).trim());
+    const ftnName = String(req.user.ftn_name || '').trim();
+    const q = await pool.query(
+      "SELECT m.id, m.echoarea_id, a.name AS area_name, m.from_name, m.to_name, TRIM(m.from_ftn_addr) AS from_ftn_addr, m.date, m.subject, m.message, m.msgid " +
+      "FROM echomail m JOIN echoarea a ON a.id = m.echoarea_id " +
+      "WHERE TRIM(m.from_ftn_addr) = ANY($1) OR LOWER(TRIM(m.from_name)) = LOWER($2) " +
+      "ORDER BY m.id DESC LIMIT 300",
+      [addrs, ftnName]
+    );
+    res.json(q.rows.map(r => Object.assign({}, r, {
+      from_name: fixFidoMojibake(r.from_name),
+      to_name: fixFidoMojibake(r.to_name),
+      subject: fixFidoMojibake(r.subject),
+      message: fixFidoMojibake(r.message)
+    })));
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.get("/api/netmail", authMiddleware, async (req, res) => {
   try {
     const addrs = [req.user.ftn_address, getPostAddr(req.user)];
@@ -375,7 +465,12 @@ app.get("/api/netmail", authMiddleware, async (req, res) => {
       "FROM netmail WHERE TRIM(from_address) = ANY($1) OR TRIM(to_address) = ANY($1) ORDER BY id DESC LIMIT 300",
       [list]
     );
-    res.json(q.rows);
+    res.json(q.rows.map(r => Object.assign({}, r, {
+      from_name: fixFidoMojibake(r.from_name),
+      to_name: fixFidoMojibake(r.to_name),
+      subject: fixFidoMojibake(r.subject),
+      text: fixFidoMojibake(r.text)
+    })));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.post('/api/netmail', authMiddleware, async (req, res) => {
@@ -399,7 +494,7 @@ const kludges = [
 orig.point ? ('\x01FMPT ' + orig.point) : null,
 dest.point ? ('\x01TOPT ' + dest.point) : null,
 '\x01MSGID: ' + postAddr + ' ' + msgSerial,
-'\x01CHRS: IBMPC 2',
+'\x01CHRS: CP866 2',
 '\x01PID: GoldWeb 1.0'
 ].filter(Boolean).join('\r');
 const tearline = String(req.body.tearline || 'GoldWeb/jNode').trim();
@@ -485,7 +580,7 @@ app.post("/api/areafix/send", authMiddleware, async (req, res) => {
     const bossAddr = orig.zone + ":" + orig.net + "/" + orig.node, dest = parseFtn(bossAddr);
     const linkQ = await pool.query("SELECT pkt_password FROM links WHERE ftn_address = $1", [postAddr]);
     const pktPassword = (linkQ.rows.at(0) && linkQ.rows.at(0).pkt_password) || "";
-    const kludges = ["\x01INTL " + dest.zone + ":" + dest.net + "/" + dest.node + " " + orig.zone + ":" + orig.net + "/" + orig.node, orig.point ? ("\x01FMPT " + orig.point) : null, "\x01MSGID: " + postAddr + " " + crypto.randomBytes(4).toString("hex"), "\x01CHRS: IBMPC 2", "\x01PID: GoldWeb 1.0"].filter(Boolean).join("\r");
+    const kludges = ["\x01INTL " + dest.zone + ":" + dest.net + "/" + dest.node + " " + orig.zone + ":" + orig.net + "/" + orig.node, orig.point ? ("\x01FMPT " + orig.point) : null, "\x01MSGID: " + postAddr + " " + crypto.randomBytes(4).toString("hex"), "\x01CHRS: CP866 2", "\x01PID: GoldWeb 1.0"].filter(Boolean).join("\r");
     const pktBuf = buildPktBuffer({ fromAddr: postAddr, toAddr: bossAddr, fromName: req.user.ftn_name, toName: robotName, subject: password, text: kludges + "\r" + commands + "\r--- GoldWeb/jNode\r", pktPassword, attr: 0x0001 });
     const pktFile = writePktToInbound(pktBuf);
     writeAudit(req.user, "AREAFIX_SEND", "from=" + postAddr + " to=" + bossAddr);
