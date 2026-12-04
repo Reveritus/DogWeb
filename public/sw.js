@@ -1,3 +1,6 @@
+// Copyright (c) 2026 2:50/700
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 const CACHE_NAME = 'goldweb-static-v4';
 const ASSETS = ['/', '/index.html', '/app.js', '/style.css', '/manifest.json'];
 
