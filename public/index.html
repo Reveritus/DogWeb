@@ -54,10 +54,8 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
   <button id="btnSettings" onclick="toggleSettingsMenu(event)">Настройки ▾</button>
   <div id="settingsMenu" class="hidden" style="position:absolute;right:0;top:100%;margin-top:4px;min-width:185px;background:#0b0e14;border:1px solid var(--border,#444);z-index:100;display:flex;flex-direction:column;padding:6px;gap:5px;">
     <button id="tabAreafix" onclick="closeSettingsMenu();switchTab('areafix')" style="text-align:left;width:100%;margin:0;">Подписка</button>
-    <label onclick="event.stopPropagation()" style="display:flex;align-items:center;justify-content:space-between;padding:5px 8px;margin:0;cursor:pointer;border:1px solid var(--border,#333);border-radius:4px;background:rgba(255,255,255,0.03);">
-      <span>Только новые</span>
-      <input type="checkbox" id="globalOnlyUnread" onchange="onGlobalOnlyUnreadChange(this.checked)" style="width:16px;height:16px;margin:0;" />
-    </label>
+    <button id="btnMenuOnlyUnread" onclick="event.stopPropagation();toggleGlobalOnlyUnread()" style="text-align:left;width:100%;margin:0;">Только новые</button>
+    <button id="btnMenuRwFirst" onclick="event.stopPropagation();toggleGlobalRwFirst()" style="text-align:left;width:100%;margin:0;">Сначала RW</button>
     <select id="globalSortSelect" onclick="event.stopPropagation()" onchange="changeGlobalSortMode(this.value)" style="width:100%;margin:0;padding:5px 8px;">
       <option value="newest">Сначала новые</option>
       <option value="oldest">По порядку</option>
@@ -151,26 +149,43 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
   </div>
 
   <div id="composeView" class="hidden">
-    <div class="card">
-      <h3 id="composeTitle" style="color:var(--gold);margin-top:0;">Новое сообщение</h3>
-      <div id="composeNetmailFields" class="hidden">
-        <input id="compToAddr" placeholder="FTN-адрес получателя (например, 2:50/700)" />
-      </div>
-      <div id="composeFromWrap" class="hidden" style="margin-bottom:6px;display:flex;align-items:center;gap:8px;">
-        <span style="color:var(--gold);white-space:nowrap;">От имени:</span>
-        <select id="compFromName" style="flex:1;margin:0;"></select>
-      </div>
-      <input id="compToName" placeholder="Кому (All или имя)" />
-      <input id="compSubj" placeholder="Тема сообщения" />
-      <textarea id="compText" rows="10" placeholder="Текст сообщения..."></textarea>
-      <div class="toolbar">
-        <button class="primary" onclick="submitMessage()">Отправить</button>
-        <button onclick="cancelCompose()">Отмена</button>
+      <div class="card compose-card">
+        <div class="compose-top">
+          <div class="compose-meta">
+            <div id="composeTitle" style="color:var(--gold);font-weight:bold;font-size:0.95em;line-height:1.2;margin-bottom:4px;">Новое сообщение</div>
+            <div id="composeNetmailFields" class="hidden" style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+              <span style="color:var(--cyan);font-size:0.9em;">Адрес:</span>
+              <input id="compToAddr" class="compose-flat-input" placeholder="2:50/700" />
+            </div>
+            <div id="composeFromWrap" class="hidden" style="display:flex;align-items:center;gap:6px;margin-bottom:2px;position:relative;">
+              <span style="color:var(--gold);font-size:0.9em;">От:</span>
+              <input type="hidden" id="compFromName" value="" />
+              <button type="button" id="compFromBtn" onclick="toggleFromMenu(event)" class="compose-from-btn">Имя ▾</button>
+              <div id="compFromMenu" class="compose-from-menu hidden"></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+              <span style="color:var(--cyan);font-size:0.9em;">Кому:</span>
+              <input id="compToName" class="compose-flat-input" placeholder="All или имя" />
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="color:var(--cyan);font-size:0.9em;">Тема:</span>
+              <input id="compSubj" class="compose-flat-input" placeholder="Тема сообщения" />
+            </div>
+          </div>
+          <div class="compose-actions">
+            <button class="primary" onclick="submitMessage()" style="padding:4px 10px;margin:0;">Отправить</button>
+            <button onclick="cancelCompose()" style="padding:4px 10px;margin:0;">Отмена</button>
+          </div>
+        </div>
+        <div id="compGreetWrap" style="margin:4px 0;">
+          <textarea id="compGreetInput" rows="2" class="compose-greet-flat" placeholder="Приветствие..."></textarea>
+        </div>
+        <div id="quoteBlocksBox" class="hidden"></div>
+        <textarea id="compText" placeholder="..." class="hidden"></textarea>
       </div>
     </div>
-  </div>
 
-  <div id="netmailView" class="hidden">
+    <div id="netmailView" class="hidden">
     <div class="toolbar">
       <button class="primary" onclick="openComposer('netmail')">+ Новое письмо (Netmail)</button>
     <button id="nmTabAll" class="active" style="margin-left:auto !important;" onclick="setNmFilter('all')">Все</button>
@@ -185,18 +200,24 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
   </div>
   <div id="areafixView" class="hidden">
     <div class="card" style="border-left:3px solid var(--cyan);line-height:1.45;">
-      <b style="color:var(--gold);">Памятка для веб-поинтов:</b><br/>
-      • Читать все эхи на узле через GoldWeb можно сразу, но <b>подписка (<code>+ИМЯ.ЭХИ</code>) нужна, чтобы тоссер jNode разрешал вам писать в эту эху</b>.<br/>
-      • Пока вы работаете только через браузер, держите включённым <b>Web-режим</b> ниже (<code>nooutbound=true</code> в <code>linkoptions</code> PostgreSQL), чтобы узел не копил невостребованные пакеты в <code>echomailawait</code>.
-      <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--cyan);font-weight:bold;">
-          <input type="checkbox" id="webModeToggle" style="width:auto;margin:0;" onchange="toggleMyWebMode()" />
-          Web-режим (nooutbound=true: не копить пакеты на сервере)
+        <div onclick="toggleCollapseBox('afMemoBody', 'afMemoArrow')" style="display:flex;align-items:center;cursor:pointer;font-weight:bold;color:var(--gold);">
+          <span id="afMemoArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+          <span>Памятка для веб-пойнтов</span>
+        </div>
+        <div id="afMemoBody" class="hidden" style="margin-top:8px;">
+          • Читать все эхи на узле через GoldWeb можно сразу, но <b>подписка (<code>+ИМЯ.ЭХИ</code>) нужна, чтобы тоссер jNode разрешал вам писать в эту эху</b>.<br/>
+          • Пока вы работаете только через браузер, держите включённым <b>Web-режим</b> ниже (<code>nooutbound=true</code> в <code>linkoptions</code> PostgreSQL), чтобы узел не копил невостребованные пакеты в <code>echomailawait</code>.
+        </div>
+      </div>
+
+      <div class="card" style="padding:10px 12px;">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--cyan);font-weight:bold;margin:0;">
+          <input type="checkbox" id="webModeToggle" style="width:18px;height:18px;margin:0;" onchange="toggleMyWebMode()" />
+          <span>Web-режим (nooutbound=true: не копить пакеты на сервере)</span>
         </label>
       </div>
-    </div>
 
-    <div class="card">
+      <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
         <h3 style="color:var(--gold);margin:0;">Подписки на эхи <span id="afSubStats" style="color:var(--cyan);"></span></h3>
         <button onclick="loadAfAreas()">↻ Обновить список</button>
@@ -230,27 +251,57 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
   </div>
 
   <div id="profileView" class="hidden">
-    <div class="card">
-      <h3 style="color:var(--gold);margin-top:0;">Настройки профиля</h3>
-      <div style="margin-bottom:8px;"><label style="color:var(--muted);">Основное имя (From):</label><input id="profName" placeholder="Ваше имя в FTN" /></div>
-      <div style="margin-bottom:10px;"><label style="color:var(--muted);">Origin (подпись станции):</label><input id="profOrigin" placeholder="Origin" /></div>
-      <div style="padding:8px 0;border-top:1px solid var(--border);margin-top:8px;">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--cyan);font-weight:bold;">
-          <input type="checkbox" id="profIsMod" onchange="toggleProfModBox()" style="width:18px;height:18px;margin:0;" />
-          <span>Я модератор в выбранных эхах</span>
-        </label>
-        <div id="profModBox" class="hidden" style="margin-top:10px;">
-          <input id="profModFilter" oninput="renderProfModAreas()" placeholder="Фильтр эхоконференций..." style="margin-bottom:6px;" />
-          <div id="profModList" style="max-height:240px;overflow-y:auto;border:1px solid var(--border);background:rgba(0,0,0,0.2);"></div>
+      <div class="card">
+        <div onclick="toggleCollapseBox('profMainBody', 'profMainArrow')" style="display:flex;align-items:center;cursor:pointer;padding:4px 0;">
+          <span id="profMainArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+          <h3 style="color:var(--gold);margin:0;">Настройки профиля</h3>
+        </div>
+        <div id="profMainBody" class="hidden" style="margin-top:10px;">
+          <div style="margin-bottom:8px;"><label style="color:var(--muted);">Основное имя (From):</label><input id="profName" placeholder="Ваше имя в FTN" /></div>
+          <div style="margin-bottom:10px;"><label style="color:var(--muted);">Origin (подпись станции):</label><input id="profOrigin" placeholder="Origin" /></div>
+          <div style="padding:8px 0;border-top:1px solid var(--border);margin-top:8px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--cyan);font-weight:bold;">
+              <input type="checkbox" id="profIsMod" onchange="toggleProfModBox()" style="width:18px;height:18px;margin:0;" />
+              <span>Я модератор в выбранных эхах</span>
+            </label>
+            <div id="profModBox" class="hidden" style="margin-top:10px;">
+              <input id="profModFilter" oninput="renderProfModAreas()" placeholder="Фильтр эхоконференций..." style="margin-bottom:6px;" />
+              <div id="profModList" style="max-height:240px;overflow-y:auto;border:1px solid var(--border);background:rgba(0,0,0,0.2);"></div>
+            </div>
+          </div>
+        </div>
+
+        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+          <div onclick="toggleCollapseBox('profTplBody', 'profTplArrow')" style="display:flex;align-items:center;cursor:pointer;padding:4px 0;">
+            <span id="profTplArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+            <h3 style="color:var(--gold);margin:0;">Шаблон письма и подписи</h3>
+          </div>
+          <div id="profTplBody" class="hidden" style="margin-top:10px;">
+            <div style="font-size:0.85em;color:var(--muted);margin-bottom:8px;">
+              Доступные теги: <code>&lt;data&gt;</code> — текущая дата, <code>&lt;fdata&gt;</code> — дата письма, <code>&lt;fecho&gt;</code> — эха, <code>&lt;fwho&gt;</code> — автор письма
+            </div>
+            <div style="margin-bottom:8px;">
+              <label style="color:var(--muted);">Приветствие при ответе:</label>
+              <textarea id="tplReplyGreet" rows="2" placeholder="Привет, <fwho>!&#10;<fdata> в <fecho> вы писали:"></textarea>
+            </div>
+            <div style="margin-bottom:8px;">
+              <label style="color:var(--muted);">Приветствие в новом письме:</label>
+              <input id="tplNewGreet" placeholder="Привет, All!" />
+            </div>
+            <div style="margin-bottom:8px;">
+              <label style="color:var(--muted);">Подпись (2-я строка после «--»):</label>
+              <input id="tplSign" placeholder="With best regards, ..." />
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <button class="primary" onclick="saveProfile()">Сохранить профиль</button>
+          <button id="btnLogout" onclick="logout()" style="width:auto;background:var(--red,#ff6b6b);color:#0a1124;font-weight:bold;border-color:var(--red,#ff6b6b);">Выход</button>
         </div>
       </div>
-      <div class="toolbar" style="margin-top:12px;"><button class="primary" onclick="saveProfile()">Сохранить профиль</button></div>
-      <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;">
-        <button id="btnLogout" onclick="logout()" style="width:auto;background:var(--red,#ff6b6b);color:#0a1124;font-weight:bold;border-color:var(--red,#ff6b6b);">Выход</button>
-      </div>
     </div>
-  </div>
-  <div id="usersView" class="hidden">
+    <div id="usersView" class="hidden">
     <div class="card">
       <h3 style="color:var(--gold);margin-top:0;">Добавить пойнта</h3>
       <input id="uLogin" placeholder="Логин" />
@@ -286,6 +337,6 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
 <footer>
   <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — кладжи, Esc — назад</span>
 </footer>
-<script src="/app.js?v=1796320268421"></script>
+<script src="/app.js?v=1796342614640"></script>
 </body>
 </html>
