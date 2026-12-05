@@ -167,7 +167,31 @@ function scrollToAppTop() {
   if (m) m.scrollTop = 0;
   window.scrollTo(0, 0);
 }
+function ensureMobTplSelector() {
+  const fp = document.getElementById('fontPanel');
+  if (!fp || document.getElementById('cfgMobTpl')) return;
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid var(--border);';
+  wrap.innerHTML = '<div style="color:var(--cyan);font-size:0.85em;margin-bottom:4px;">Шаблон для телефона (&le;680px):</div><select id="cfgMobTpl" onchange="saveMobTplSetting()" style="margin:0;"><option value="default">Стандартный (с отступами)</option><option value="edge">На весь экран (без боковых полей)</option><option value="oled">OLED Deep Black (на весь экран)</option><option value="compact">OLED Компактный (уплотнённый)</option></select>';
+  fp.appendChild(wrap);
+  const sel = document.getElementById('cfgMobTpl');
+  if (sel) sel.value = localStorage.getItem('gw_mob_tpl') || 'edge';
+}
+function applyMobTplSetting() {
+  const v = localStorage.getItem('gw_mob_tpl') || 'edge';
+  document.body.classList.remove('mob-tpl-default', 'mob-tpl-edge', 'mob-tpl-oled', 'mob-tpl-compact');
+  document.body.classList.add('mob-tpl-' + v);
+  const sel = document.getElementById('cfgMobTpl');
+  if (sel) sel.value = v;
+}
+function saveMobTplSetting() {
+  const sel = document.getElementById('cfgMobTpl');
+  if (sel) localStorage.setItem('gw_mob_tpl', sel.value);
+  applyMobTplSetting();
+}
 function toggleFontPanel() {
+  ensureMobTplSelector();
+  applyMobTplSetting();
   const fp = document.getElementById('fontPanel');
   fp.classList.toggle('hidden');
   if (!fp.classList.contains('hidden')) scrollToAppTop();
@@ -187,7 +211,7 @@ function saveFontSettings() {
     size: document.getElementById('cfgFontSize').value,
     tall: document.getElementById('cfgFontTall').value
   }));
-  applyFontSettings(); syncSettingsMenuState();
+  applyFontSettings(); applyMobTplSetting(); syncSettingsMenuState();
 }
 
 const DB_NAME = 'goldweb_offline_db';
@@ -2780,7 +2804,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796475016495').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
+(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796475606183').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
