@@ -1,13 +1,13 @@
 // Copyright (c) 2026 2:50/700
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-const CACHE_NAME = 'goldweb-static-v1796502306357';
+const CACHE_NAME = 'goldweb-static-v1796514126806';
 const ASSETS = ['/', '/index.html', '/app.js', '/style.css', '/manifest.json'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(
-    caches.open(CACHE_NAME).then(cache => Promise.allSettled(ASSETS.map(u => cache.add(u))))
+    caches.open(CACHE_NAME).then(cache => Promise.all(ASSETS.map(u => cache.add(u))))
   );
 });
 

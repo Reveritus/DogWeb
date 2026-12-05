@@ -70,6 +70,7 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
         <option value="date">По дате</option>
         <option value="id">По номеру</option>
         <option value="subj">По теме</option>
+        <option value="stars">По звёздам</option>
       </select>
       <button type="button" id="btnSortDir" onclick="event.stopPropagation();toggleGlobalSortDir()" style="width:auto;margin:0;padding:4px 8px;flex-shrink:0;" title="Направление сортировки">Спад</button>
     </div>
@@ -82,8 +83,9 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
       <button type="button" id="btnAboutSubmenu" onclick="event.stopPropagation();toggleAboutSubmenu()" style="text-align:left;width:100%;margin:0;display:flex;justify-content:space-between;align-items:center;">
         <span>◀ О программе</span>
       </button>
-      <div id="aboutSubmenu" class="hidden" style="position:absolute;right:calc(100% + 4px);top:0;min-width:175px;background:#101726;border:1px solid var(--border);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 6px 20px rgba(0,0,0,0.65);z-index:200;">
+      <div id="aboutSubmenu" class="hidden" style="position:absolute;right:calc(100% + 4px);top:auto;bottom:0;min-width:175px;background:#101726;border:1px solid var(--border);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 6px 20px rgba(0,0,0,0.65);z-index:200;">
         <button id="tabHelp" onclick="closeSettingsMenu();switchTab('help')" style="text-align:left;width:100%;margin:0;">Помощь</button>
+        <button id="tabFaq" onclick="closeSettingsMenu();switchTab('faq')" style="text-align:left;width:100%;margin:0;">FAQ</button>
         <button onclick="closeSettingsMenu();reloadAppPage(false)" style="text-align:left;width:100%;margin:0;">Обновить</button>
         <button onclick="closeSettingsMenu();reloadAppPage(true)" style="text-align:left;width:100%;margin:0;color:var(--gold);">Полное обновление</button>
         <button id="tabAbout" onclick="closeSettingsMenu();switchTab('about')" style="text-align:left;width:100%;margin:0;border-top:1px solid var(--border);padding-top:5px;">О программе</button>
@@ -357,7 +359,80 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
         </div>
       </div>
     </div>
-    <div id="helpView" class="hidden">
+    <div id="scoringView" class="hidden">
+  <div class="toolbar"><button type="button" onclick="switchTab('areas')">← Назад</button><b style="color:var(--gold);">Скоринг / Твит</b></div>
+  <div class="card">
+    <div style="color:var(--cyan);font-weight:bold;margin-bottom:8px;">Оформление моих сообщений в списке</div>
+    <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;cursor:pointer;">
+      <input type="checkbox" id="scOwnBgOn" onchange="saveScoringCfg()" style="width:18px;height:18px;margin:0;" />
+      <span>Выделять мои письма цветом фона</span>
+    </label>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+      <span style="color:var(--muted);">Цвет подсветки:</span>
+      <input type="color" id="scOwnColor" value="#2e8b57" onchange="saveScoringCfg()" style="width:44px;height:28px;padding:1px;margin:0;" />
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;margin-bottom:4px;cursor:pointer;">
+      <input type="checkbox" id="scOwnDimOn" onchange="saveScoringCfg()" style="width:18px;height:18px;margin:0;" />
+      <span>Затенять мои письма (приглушить в списке)</span>
+    </label>
+  </div>
+</div>
+<div id="faqView" class="hidden">
+  <div class="toolbar"><button type="button" onclick="switchTab('areas')">← Назад</button><b style="color:var(--gold);">FAQ — Частые вопросы</b></div>
+  <div class="card" id="faqContent" style="padding:0;overflow:hidden;"></div>
+</div>
+<div id="searchView" class="hidden">
+  <div class="toolbar"><button type="button" onclick="closeSearchView()">← Назад</button><b style="color:var(--gold);">Поиск по сообщениям</b></div>
+  <div class="card">
+    <div style="display:flex;gap:6px;margin-bottom:8px;">
+      <input id="srchQuery" placeholder="Текст для поиска..." style="flex:1;margin:0;" onkeydown="if(event.key==='Enter')runGlobalSearch()" />
+      <button type="button" class="primary" onclick="runGlobalSearch()" style="margin:0;">Найти</button>
+    </div>
+    <div style="margin-bottom:8px;padding:6px 8px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:4px;">
+      <div style="color:var(--cyan);font-size:0.88em;margin-bottom:4px;">Искать в полях:</div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchF_from" checked style="width:auto;margin:0;"> От</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchF_to" checked style="width:auto;margin:0;"> Кому</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchF_subj" checked style="width:auto;margin:0;"> Тема</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchF_body" checked style="width:auto;margin:0;"> Письма</label>
+      </div>
+    </div>
+    <div style="margin-bottom:8px;padding:6px 8px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:4px;">
+      <div style="color:var(--cyan);font-size:0.88em;margin-bottom:4px;">Доп. параметры:</div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_nm" checked style="width:auto;margin:0;"> Поиск в нетмейле</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_out" style="width:auto;margin:0;"> Исходящих</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_sent" checked style="width:auto;margin:0;"> Отправленных</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_del" style="width:auto;margin:0;"> Удаленных</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_draft" style="width:auto;margin:0;"> Черновиках</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_footer" style="width:auto;margin:0;"> Ниже подписи / тирлайна</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;color:var(--gold);"><input type="checkbox" id="srchOnlyStars" style="width:auto;margin:0;"> Со звёздами &le; <select id="srchMinStars" onclick="event.stopPropagation()" style="width:auto;margin:0;padding:1px 4px;"><option value="1">1★</option><option value="2">2★</option><option value="3">3★</option><option value="4">4★</option><option value="5">5★</option></select></label>
+      </div>
+      <div style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);display:flex;flex-direction:column;gap:6px;">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:var(--gold);">
+          <input type="checkbox" id="srchSaveVirt" onchange="document.getElementById('srchVirtNameWrap').classList.toggle('hidden', !this.checked)" style="width:auto;margin:0;"> Сохранить поиск как виртуальную эху
+        </label>
+        <div id="srchVirtNameWrap" class="hidden" style="display:flex;gap:6px;align-items:center;">
+          <input id="srchVirtName" placeholder="Название виртуальной папки (например: ВАЖНОЕ)" style="flex:1;margin:0;padding:5px 8px;" />
+          <button type="button" onclick="saveSearchAsVirtualArea()" style="margin:0;">Сохранить папку</button>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:var(--cyan);">
+          <input type="checkbox" id="srchAdvCond" onchange="toggleSearchAdvRules(this.checked)" style="width:auto;margin:0;"> Настройка всех условий
+        </label>
+        <div id="srchAdvBox" class="hidden" style="padding:6px;background:rgba(0,0,0,0.22);border:1px solid var(--border);border-radius:4px;">
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+            <span style="font-size:0.85em;color:var(--muted);">Совпадение правил:</span>
+            <select id="srchAdvLogic" style="width:auto;margin:0;padding:3px 6px;"><option value="AND">И (все условия)</option><option value="OR">ИЛИ (любое)</option></select>
+            <button type="button" onclick="addCpRuleRow(document.getElementById('srchAdvRulesList'))" style="margin:0;padding:3px 8px;font-size:0.85em;">+ Условие</button>
+          </div>
+          <div id="srchAdvRulesList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="card" id="srchResultsList" style="padding:0;"></div>
+</div>
+<div id="helpView" class="hidden">
       <div class="card" style="line-height:1.55;">
         <h3 style="color:var(--gold);margin-top:0;">Справка по управлению GoldWeb</h3>
         <div id="helpContent"></div>

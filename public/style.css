@@ -391,7 +391,7 @@ header, main, footer {
   body:not(.mob-tpl-default) #settingsWrap { order: 5; margin: 0 !important; flex-shrink: 0; }
   body:not(.mob-tpl-default) #btnSettings { background: transparent !important; border: none !important; box-shadow: none !important; font-size: 0 !important; padding: 4px !important; min-width: 24px; color: var(--text); margin: 0 !important; }
   body:not(.mob-tpl-default) #btnSettings::before { content: "⋮"; font-size: 30px !important; line-height: 1 !important; }
-  body:not(.mob-tpl-default) #areaFilter:not(.mob-search-open) { display: none !important; }
+  body:not(.mob-tpl-default) .area-filter-bar:not(:has(.mob-search-open)), body:not(.mob-tpl-default) #areaFilter:not(.mob-search-open), body:not(.mob-tpl-default) #btnDesktopMsgSearch { display: none !important; margin: 0 !important; padding: 0 !important; }
   body:not(.mob-tpl-default) footer { display: none !important; }
   body:not(.mob-tpl-default) #areasView .card { padding-top: 0 !important; margin-top: 0 !important; border-top: none !important; }
 }
@@ -469,3 +469,26 @@ header, main, footer {
     position: fixed !important; right: 202px !important; bottom: 8px !important; top: auto !important; z-index: 250 !important;
   }
 }
+
+/* Кастомный скроллбар */
+* { scrollbar-width: auto; scrollbar-color: #a88732 #080e1f; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #080e1f; }
+::-webkit-scrollbar-thumb { background: #a88732; border-radius: 5px; border: 2px solid #080e1f; }
+::-webkit-scrollbar-thumb:hover { background: #7a6020; }
+body.mob-tpl-oled *, body.mob-tpl-compact * { scrollbar-color: #a88732 #000000; }
+body.mob-tpl-oled ::-webkit-scrollbar-track, body.mob-tpl-compact ::-webkit-scrollbar-track { background: #000000; }
+body.mob-tpl-oled ::-webkit-scrollbar-thumb, body.mob-tpl-compact ::-webkit-scrollbar-thumb { background: #a88732; border-color: #000000; }
+body.mob-tpl-oled ::-webkit-scrollbar-thumb:hover, body.mob-tpl-compact ::-webkit-scrollbar-thumb:hover { background: #7a6020; }
+
+.faq-zebra-item { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.faq-zebra-item:nth-child(odd) { background: rgba(255, 255, 255, 0.025); }
+.faq-zebra-item:nth-child(even) { background: rgba(92, 225, 230, 0.06); }
+body.mob-tpl-oled .faq-zebra-item:nth-child(odd), body.mob-tpl-compact .faq-zebra-item:nth-child(odd) { background: #050505; }
+body.mob-tpl-oled .faq-zebra-item:nth-child(even), body.mob-tpl-compact .faq-zebra-item:nth-child(even) { background: #0f1117; }
+
+.msg-link { color: var(--cyan, #5ce1e6); text-decoration: underline; word-break: break-all; }
+.msg-link:hover { color: var(--gold, #f5cb5c); }
+.msg-inline-img-wrap { margin: 6px 0; }
+.msg-inline-img { display: block; max-width: 100%; max-height: 360px; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid var(--border, #2c3e75); background: #050814; }
+@media (max-width: 680px) { .msg-inline-img { max-height: 240px; } }
