@@ -44,10 +44,12 @@ function showToast(msg, isError) {
   el.style.background = isError ? 'var(--red, #d9534f)' : 'var(--header, #1c2b54)';
   el.style.color = isError ? '#fff' : 'var(--cyan, #5ce1e6)';
   el.style.border = '1px solid ' + (isError ? '#ff8a8a' : 'var(--cyan, #5ce1e6)');
-  el.textContent = msg;
+  const cleanMsg = String(msg || '').split(location.origin).join('').split(location.hostname).join('').trim();
+  el.textContent = cleanMsg;
   el.style.opacity = '1';
   clearTimeout(el._t);
-  el._t = setTimeout(() => { el.style.opacity = '0'; }, 3000);
+  const ttl = window.innerWidth > window.innerHeight ? 1200 : 1800;
+  el._t = setTimeout(() => { el.style.opacity = '0'; }, ttl);
 }
 
 const FONT_MAP = {
@@ -2829,7 +2831,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796501879871').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
+(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796502306357').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
@@ -3009,11 +3011,9 @@ async function saveProfile() {
 }
 
 
+
 (function gwAutoLandscapeFullscreen() {
-  const isMobLandscape = () => {
-    const shortSide = Math.min(window.innerWidth, window.innerHeight);
-    return window.innerWidth > window.innerHeight && shortSide <= 520 && window.matchMedia("(pointer: coarse)").matches;
-  };
+  const isMobLandscape = () => Math.min(window.innerWidth, window.innerHeight) <= 520 && window.innerWidth > window.innerHeight && window.matchMedia("(pointer: coarse)").matches;
   const syncFsBtn = () => {
     const sm = document.getElementById("settingsMenu");
     if (!sm) return;
@@ -3031,7 +3031,7 @@ async function saveProfile() {
   const tryFs = () => {
     if (document.body.classList.contains("mob-tpl-default")) return;
     if (isMobLandscape() && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-      document.documentElement.requestFullscreen().catch(() => {});
+      document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
     }
   };
   const checkExit = () => {
