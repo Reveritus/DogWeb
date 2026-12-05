@@ -364,3 +364,18 @@ header, main, footer {
   opacity: 0.8;
 }
 .q-block:hover .q-block-edit { opacity: 1; background: rgba(92, 225, 230, 0.12); }
+
+/* Мобильные шаблоны интерфейса */
+@media (max-width: 680px) {
+  body.mob-tpl-edge main, body.mob-tpl-oled main, body.mob-tpl-compact main { padding: 4px 0 !important; }
+  body.mob-tpl-edge .card, body.mob-tpl-oled .card, body.mob-tpl-compact .card { border-left: none !important; border-right: none !important; border-radius: 0 !important; padding: 8px 6px !important; margin-bottom: 6px !important; }
+  body.mob-tpl-edge .area-row, body.mob-tpl-edge .msg-row, body.mob-tpl-oled .area-row, body.mob-tpl-oled .msg-row { padding: 7px 6px !important; }
+  body.mob-tpl-edge .msg-body, body.mob-tpl-oled .msg-body, body.mob-tpl-compact .msg-body { border-left: none !important; border-right: none !important; border-radius: 0 !important; padding: 8px 6px !important; }
+  body.mob-tpl-edge .msg-header, body.mob-tpl-oled .msg-header, body.mob-tpl-compact .msg-header { border-left: none !important; border-right: none !important; border-radius: 0 !important; padding: 6px !important; }
+  body.mob-tpl-oled, body.mob-tpl-oled main, body.mob-tpl-oled .msg-body, body.mob-tpl-oled input, body.mob-tpl-oled textarea, body.mob-tpl-oled select { background: #000000 !important; background-color: #000000 !important; }
+  body.mob-tpl-oled header, body.mob-tpl-oled .card, body.mob-tpl-oled .msg-header { background: #070707 !important; border-color: #1f1f1f !important; }
+  body.mob-tpl-compact, body.mob-tpl-compact main, body.mob-tpl-compact .msg-body, body.mob-tpl-compact input, body.mob-tpl-compact textarea, body.mob-tpl-compact select { background: #000000 !important; background-color: #000000 !important; }
+  body.mob-tpl-compact header, body.mob-tpl-compact .card, body.mob-tpl-compact .msg-header { background: #050505 !important; border-color: #1a1a1a !important; }
+  body.mob-tpl-compact .area-row, body.mob-tpl-compact .msg-row { padding: 4px 5px !important; gap: 6px !important; }
+  body.mob-tpl-compact .toolbar { padding: 0 5px !important; gap: 4px !important; margin-bottom: 6px !important; }
+}
