@@ -4,7 +4,7 @@
   "short_name": "GoldWeb",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
+  "display": "fullscreen",
   "background_color": "#0b1021",
   "theme_color": "#1c2541",
   "icons": [

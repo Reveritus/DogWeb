@@ -365,8 +365,10 @@ header, main, footer {
 }
 .q-block:hover .q-block-edit { opacity: 1; background: rgba(92, 225, 230, 0.12); }
 
-/* Мобильные шаблоны интерфейса */
-@media (max-width: 680px) {
+/* Мобильные и планшетные (до 900px) шаблоны интерфейса */
+#tabOutbox { display: none !important; }
+#btnMobSearch { display: none; }
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
   body.mob-tpl-edge main, body.mob-tpl-oled main, body.mob-tpl-compact main { padding: 4px 0 !important; }
   body.mob-tpl-edge .card, body.mob-tpl-oled .card, body.mob-tpl-compact .card { border-left: none !important; border-right: none !important; border-radius: 0 !important; padding: 8px 6px !important; margin-bottom: 6px !important; }
   body.mob-tpl-edge .area-row, body.mob-tpl-edge .msg-row, body.mob-tpl-oled .area-row, body.mob-tpl-oled .msg-row { padding: 7px 6px !important; }
@@ -378,4 +380,92 @@ header, main, footer {
   body.mob-tpl-compact header, body.mob-tpl-compact .card, body.mob-tpl-compact .msg-header { background: #050505 !important; border-color: #1a1a1a !important; }
   body.mob-tpl-compact .area-row, body.mob-tpl-compact .msg-row { padding: 4px 5px !important; gap: 6px !important; }
   body.mob-tpl-compact .toolbar { padding: 0 5px !important; gap: 4px !important; margin-bottom: 6px !important; }
+  body:not(.mob-tpl-default) header { position: sticky !important; top: 0 !important; z-index: 90 !important; display: flex !important; flex-wrap: nowrap !important; align-items: center !important; gap: 6px !important; padding: 6px 8px !important; }
+  body:not(.mob-tpl-default) header > div:last-child { display: contents !important; }
+  body:not(.mob-tpl-default) header > .brand { order: 1; display: inline-flex !important; align-items: center !important; gap: 4px; font-size: 14px !important; line-height: 1.2 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+  body:not(.mob-tpl-default) #netStatus { order: 2; background: transparent !important; border: none !important; box-shadow: none !important; padding: 0 2px !important; margin: 0 !important; font-size: 0 !important; line-height: 1; flex-shrink: 0; }
+  body:not(.mob-tpl-default) #netStatus::before { content: "●"; font-size: 16px !important; }
+  body:not(.mob-tpl-default) #btnSyncOffline { order: 3; background: transparent !important; border: none !important; box-shadow: none !important; display: inline-flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; font-size: 10px !important; line-height: 1.1 !important; padding: 2px 4px !important; min-width: auto; margin: 0 0 0 10px !important; flex-shrink: 0; }
+  body:not(.mob-tpl-default) #btnSyncOffline span { font-size: 12px !important; line-height: 1.1 !important; }
+  body:not(.mob-tpl-default) #btnMobSearch { order: 4; margin-left: auto !important; display: inline-flex !important; align-items: center; justify-content: center; background: transparent !important; border: none !important; box-shadow: none !important; padding: 4px !important; font-size: 22px !important; line-height: 1 !important; color: var(--text); flex-shrink: 0; }
+  body:not(.mob-tpl-default) #settingsWrap { order: 5; margin: 0 !important; flex-shrink: 0; }
+  body:not(.mob-tpl-default) #btnSettings { background: transparent !important; border: none !important; box-shadow: none !important; font-size: 0 !important; padding: 4px !important; min-width: 24px; color: var(--text); margin: 0 !important; }
+  body:not(.mob-tpl-default) #btnSettings::before { content: "⋮"; font-size: 30px !important; line-height: 1 !important; }
+  body:not(.mob-tpl-default) #areaFilter:not(.mob-search-open) { display: none !important; }
+  body:not(.mob-tpl-default) footer { display: none !important; }
+  body:not(.mob-tpl-default) #areasView .card { padding-top: 0 !important; margin-top: 0 !important; border-top: none !important; }
+}
+@media (min-width: 681px) and (max-width: 900px) {
+  body:not(.mob-tpl-default) header { padding: 10px 14px !important; gap: 10px !important; }
+  body:not(.mob-tpl-default) header > .brand { font-size: 22px !important; gap: 8px; }
+  body:not(.mob-tpl-default) #netStatus::before { font-size: 22px !important; }
+  body:not(.mob-tpl-default) #btnSyncOffline { font-size: 15px !important; margin-left: 16px !important; }
+  body:not(.mob-tpl-default) #btnSyncOffline span { font-size: 18px !important; }
+  body:not(.mob-tpl-default) #btnMobSearch { font-size: 26px !important; padding: 6px !important; }
+  body:not(.mob-tpl-default) #btnSettings::before { font-size: 34px !important; }
+}
+/* Скролл и компактный шрифт меню + встраиваемое подменю "О программе" */
+@media (max-width: 900px), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #settingsMenu {
+    max-height: calc(100dvh - 58px) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    gap: 3px !important;
+    padding: 5px !important;
+  }
+  body:not(.mob-tpl-default) #settingsMenu button,
+  body:not(.mob-tpl-default) #settingsMenu select {
+    font-size: 13px !important;
+    padding: 5px 8px !important;
+    line-height: 1.2 !important;
+  }
+  @media (orientation: portrait) { body:not(.mob-tpl-default) #settingsMenu { overflow: visible !important; } }
+  body:not(.mob-tpl-default) #aboutSubmenu {
+    position: absolute !important;
+    right: calc(100% + 4px) !important;
+    top: auto !important;
+    bottom: 0 !important;
+    min-width: 165px !important;
+    max-height: calc(100dvh - 58px) !important;
+    overflow-y: auto !important;
+  }
+}
+/* Крупная шапка для планшетов (ширина 700..1366px) */
+@media (min-width: 700px) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) header {
+    min-height: 64px !important;
+    padding: 12px 16px !important;
+    gap: 12px !important;
+  }
+  body:not(.mob-tpl-default) header .brand,
+  body:not(.mob-tpl-default) header .brand *,
+  body:not(.mob-tpl-default) #userAddr {
+    font-size: 22px !important;
+    line-height: 1.2 !important;
+  }
+  body:not(.mob-tpl-default) #netStatus::before { font-size: 24px !important; }
+  body:not(.mob-tpl-default) #btnSyncOffline {
+    font-size: 15px !important;
+    line-height: 1.15 !important;
+    margin-left: 18px !important;
+  }
+  body:not(.mob-tpl-default) #btnSyncOffline span {
+    font-size: 19px !important;
+    line-height: 1.15 !important;
+  }
+  body:not(.mob-tpl-default) #btnMobSearch { font-size: 28px !important; padding: 6px 8px !important; }
+  body:not(.mob-tpl-default) #btnSettings { padding: 6px 8px !important; }
+  body:not(.mob-tpl-default) #btnSettings::before { font-size: 36px !important; }
+}
+
+
+@media (orientation: landscape) and (max-height: 560px) {
+  body:not(.mob-tpl-default) #settingsMenu:not(.hidden) {
+    display: flex !important; flex-direction: column !important;
+    width: 190px !important; max-height: calc(100dvh - 46px) !important;
+    overflow-y: auto !important; -webkit-overflow-scrolling: touch; touch-action: pan-y; gap: 3px !important;
+  }
+  body:not(.mob-tpl-default) #aboutSubmenu:not(.hidden) {
+    position: fixed !important; right: 202px !important; bottom: 8px !important; top: auto !important; z-index: 250 !important;
+  }
 }
