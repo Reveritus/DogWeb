@@ -76,15 +76,18 @@ function syncSettingsMenuState() {
   if (bRw) bRw.classList.toggle('active', globalRwFirst);
   if (bKl) bKl.classList.toggle('active', showKludges);
   if (sSort) sSort.value = echoSortMode;
+  if (typeof syncSortDirBtn === "function") syncSortDirBtn();
   if (typeof updateUndoQuoteBtn === "function") updateUndoQuoteBtn();
 }
 
 function toggleCollapseBox(bodyId, arrowId) {
-  const b = document.getElementById(bodyId);
-  const a = document.getElementById(arrowId);
-  if (!b) return;
-  b.classList.toggle('hidden');
-  if (a) a.textContent = b.classList.contains('hidden') ? '▶' : '▼';
+  const box = document.getElementById(bodyId);
+  const arr = document.getElementById(arrowId);
+  if (!box) return;
+  const willShow = box.classList.contains('hidden') || box.style.display === 'none';
+  box.classList.toggle('hidden', !willShow);
+  box.style.display = willShow ? 'block' : 'none';
+  if (arr) arr.textContent = willShow ? '▼' : '▶';
 }
 
 function toggleGlobalRwFirst() {
@@ -139,7 +142,19 @@ function toggleSettingsMenu(e) {
   const m = document.getElementById("settingsMenu");
   if (m) { m.classList.toggle("hidden"); if (!m.classList.contains("hidden")) syncSettingsMenuState(); }
 }
+
+function toggleAboutSubmenu() {
+  const sub = document.getElementById('aboutSubmenu');
+  const btn = document.getElementById('btnAboutSubmenu');
+  if (!sub) return;
+  const willOpen = sub.classList.contains('hidden');
+  sub.classList.toggle('hidden', !willOpen);
+  if (btn) btn.classList.toggle('active', willOpen);
+}
+
 function closeSettingsMenu() {
+  const sub = document.getElementById("aboutSubmenu"); if (sub) sub.classList.add("hidden");
+  const sBtn = document.getElementById("btnAboutSubmenu"); if (sBtn) sBtn.classList.remove("active");
   const m = document.getElementById("settingsMenu");
   if (m) m.classList.add("hidden");
 }
@@ -225,7 +240,10 @@ function idbDeleteOutbox(qid) {
   return new Promise(r => { if (!idb) return r(); const tx = idb.transaction('outbox', 'readwrite'); tx.objectStore('outbox').delete(qid); tx.oncomplete = r; });
 }
 function idbSavePending(m) {
-  return new Promise(r => { if (!idb) return r(); const tx = idb.transaction('pending', 'readwrite'); tx.objectStore('pending').put(m); tx.oncomplete = r; });
+  return new Promise(r => { if (!idb) return r(); const tx = idb.transaction('pending', 'readwrite'); tx.objectStore('pending').put(m); tx.oncomplete = r; tx.onerror = r; });
+}
+function idbDeletePending(localId) {
+  return new Promise(r => { if (!idb) return r(); const tx = idb.transaction('pending', 'readwrite'); tx.objectStore('pending').delete(localId); tx.oncomplete = r; tx.onerror = r; });
 }
 async function mergePending(areaId, list) {
   const all = await idbGetAll('pending');
@@ -240,40 +258,174 @@ async function mergePending(areaId, list) {
 }
 let echoThreadMode = true, expandedEchoThreads = new Set(), echoSelectMode = false, selectedEchoIds = new Set();
 
-let echoSortMode = localStorage.getItem('gw_echo_sort') || 'newest';
-let nmSortMode = localStorage.getItem('gw_nm_sort') || 'newest';
+let echoSortMode = localStorage.getItem('gw_echo_sort') || 'date';
+let nmSortMode = localStorage.getItem('gw_nm_sort') || 'date';
+let globalSortDir = localStorage.getItem('gw_sort_dir') || 'desc';
+
+if (echoSortMode === 'newest' || echoSortMode === 'date_desc') echoSortMode = 'date';
+if (echoSortMode === 'oldest') { echoSortMode = 'id'; globalSortDir = 'asc'; }
+if (nmSortMode === 'newest' || nmSortMode === 'date_desc') nmSortMode = 'date';
+if (nmSortMode === 'oldest') { nmSortMode = 'id'; globalSortDir = 'asc'; }
+
+function syncSortDirBtn() {
+  const btn = document.getElementById('btnSortDir');
+  if (!btn) return;
+  const isDesc = (globalSortDir === 'desc');
+  btn.textContent = isDesc ? 'Спад' : 'Рост';
+  btn.classList.toggle('active', isDesc);
+}
+
+function toggleGlobalSortDir() {
+  globalSortDir = (globalSortDir === 'desc') ? 'asc' : 'desc';
+  localStorage.setItem('gw_sort_dir', globalSortDir);
+  syncSortDirBtn();
+  if (currentArea) renderAreaMsgs();
+  if (Array.isArray(netmailMsgs) && !document.getElementById('netmailView').classList.contains('hidden')) renderNetmail();
+}
 
 function changeGlobalSortMode(val) {
-  echoSortMode = val; nmSortMode = val;
-  localStorage.setItem('gw_echo_sort', val); localStorage.setItem('gw_nm_sort', val);
+  echoSortMode = val;
+  nmSortMode = val;
+  localStorage.setItem('gw_echo_sort', val);
+  localStorage.setItem('gw_nm_sort', val);
   if (currentArea) renderAreaMsgs();
-  if (Array.isArray(netmailMsgs)) renderNetmail();
+  if (Array.isArray(netmailMsgs) && !document.getElementById('netmailView').classList.contains('hidden')) renderNetmail();
 }
+
+function normMsgTs(m) {
+  let d = Number(m && m.date ? m.date : 0);
+  if (d > 0 && d < 1e12) d *= 1000;
+  return d;
+}
+
 function getEchoForcedUnreadSet(areaId) {
   try { return new Set(JSON.parse(localStorage.getItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId) || '[]').map(Number)); } catch (e) { return new Set(); }
 }
 function saveEchoForcedUnreadSet(areaId, setObj) {
   localStorage.setItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId, JSON.stringify([...setObj].slice(-500)));
 }
-function isEchoMsgUnread(m, lr, forcedSet) {
-  return !m.is_pending && (Number(m.id) > lr || forcedSet.has(Number(m.id)));
+
+function getOwnMessageKind(m) {
+  if (!m || !currentUser) return '';
+  const norm = typeof normalizeFtnAddr === 'function'
+    ? normalizeFtnAddr
+    : a => String(a || '').trim().toLowerCase().replace(/@.*$/, '').replace(/\.0$/, '');
+  const fromAddr = norm(m.from_ftn_addr || m.from_address || '');
+  const ownNodeAddrs = [currentUser.ftn_address, currentUser.post_ftn_address].map(norm).filter(Boolean);
+  const isFromMyNode = Boolean(fromAddr && ownNodeAddrs.includes(fromAddr));
+  if (!isFromMyNode) return '';
+
+  const rawPath = String(m.path || '').trim();
+  if (rawPath) {
+    const localNetNodes = new Set(ownNodeAddrs.map(a => a.replace(/^\d+:/, '').replace(/\.\d+$/, '')));
+    const pathTokens = rawPath.split(/\s+/).map(t => t.replace(/^\d+:/, '').replace(/\.\d+$/, '')).filter(Boolean);
+    if (pathTokens.some(tok => !localNetNodes.has(tok))) return '';
+  }
+
+  const fromName = String(m.from_name || '').trim().toLowerCase();
+  const myName = String(currentUser.ftn_name || '').trim().toLowerCase();
+  let nameMatch = Boolean(fromName && myName && fromName === myName);
+  if (!nameMatch && fromName) {
+    const cMap = getEchoCustomNamesMap();
+    const customVals = Object.values(cMap).map(v => String(v || '').trim().toLowerCase()).filter(Boolean);
+    if (customVals.includes(fromName)) nameMatch = true;
+  }
+  if (!nameMatch && fromName && /^(co)?moderator\s+/i.test(fromName)) {
+    const modList = (currentUser.mod_areas || []).map(x => String(x).toUpperCase());
+    const aName = String(m.area_name || (currentArea && currentArea.name) || '').toUpperCase();
+    if (aName && modList.includes(aName)) nameMatch = true;
+  }
+
+  if (nameMatch) return 'self';
+  return 'robot';
 }
+
+function getThreadOwnMeta(items) {
+  const kinds = items.map(it => getOwnMessageKind(it.m));
+  const kind = kinds.includes('self') ? 'self' : (kinds.includes('robot') ? 'robot' : '');
+  const rowStyle = kind === 'self'
+    ? 'background:rgba(46,139,87,0.16);border-left:3px solid #3cb371;'
+    : kind === 'robot'
+      ? 'background:rgba(22,74,48,0.24);border-left:3px solid #236b43;'
+      : 'background:rgba(255,255,255,0.03);';
+  const fmtAuthor = m => {
+    const k = getOwnMessageKind(m);
+    if (k === 'self') return '<span style="color:var(--green, #4caf50);">' + esc(m.from_name) + '</span>';
+    if (k === 'robot') return '<span style="color:#388e5a;">' + esc(m.from_name) + '</span>';
+    return esc(m.from_name);
+  };
+  return { kind, rowStyle, fmtAuthor };
+}
+
+function isOwnFtnMessage(m) {
+  return Boolean(getOwnMessageKind(m));
+}
+
+
+function getCpReadSet() {
+  try { return new Set(JSON.parse(localStorage.getItem('gw_cp_read_' + (currentUser ? currentUser.id : 0)) || '[]').map(String)); } catch (e) { return new Set(); }
+}
+function markCpMsgRead(m) {
+  if (!m) return;
+  const s = getCpReadSet();
+  s.add(String(m.msgid || (String(m.echoarea_id || 0) + '_' + String(m.id || 0))));
+  try { localStorage.setItem('gw_cp_read_' + (currentUser ? currentUser.id : 0), JSON.stringify([...s].slice(-1000))); } catch (e) {}
+}
+function isVirtualMsgUnread(m) {
+  if (!m || m.is_pending) return false;
+  if (m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL') {
+    if (!m.id || !Number.isFinite(Number(m.id))) return false;
+    return isIncomingNetmail(m) && !getReadNetmailSet().has(Number(m.id));
+  }
+  const key = String(m.msgid || (String(m.echoarea_id || 0) + '_' + String(m.id || 0)));
+  if (getCpReadSet().has(key)) return false;
+  const rA = areas.find(a => Number(a.id) === Number(m.echoarea_id) || String(a.name).toUpperCase() === String(m.area_name || '').toUpperCase());
+  const rLr = rA ? Number(rA.last_read_id || 0) : 0;
+  const rFSet = rA ? getEchoForcedUnreadSet(rA.id) : new Set();
+  return isEchoMsgUnread(m, rLr, rFSet);
+}
+
+function isEchoMsgUnread(m, lr, forcedSet) {
+  if (m.is_pending) return false;
+  if (forcedSet && forcedSet.has(Number(m.id))) return true;
+  if (getOwnMessageKind(m) === 'self') return false;
+  return Number(m.id) > lr;
+}
+
 function sortMsgItems(items, mode) {
   const arr = items.slice();
-  if (mode === 'oldest') return arr.sort((a, b) => Number(a.m.id || 0) - Number(b.m.id || 0));
-  if (mode === 'date_desc') return arr.sort((a, b) => Number(b.m.date || 0) - Number(a.m.date || 0));
-  if (mode === 'subj') return arr.sort((a, b) => String(a.m.subject || '').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim().localeCompare(String(b.m.subject || '').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim(), 'ru') || (Number(b.m.id || 0) - Number(a.m.id || 0)));
-  return arr.sort((a, b) => Number(b.m.id || 0) - Number(a.m.id || 0));
+  const dir = (globalSortDir === 'asc') ? 1 : -1;
+  const isVirt = Boolean(currentArea && currentArea.is_virtual);
+  if (mode === 'subj') {
+    return arr.sort((a, b) => {
+      const sa = String(a.m.subject || '').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim();
+      const sb = String(b.m.subject || '').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim();
+      return (sa.localeCompare(sb, 'ru') * dir) || ((normMsgTs(a.m) - normMsgTs(b.m)) * dir);
+    });
+  }
+  if (mode === 'id' && !isVirt) {
+    return arr.sort((a, b) => (Number(a.m.id || 0) - Number(b.m.id || 0)) * dir);
+  }
+  return arr.sort((a, b) => ((normMsgTs(a.m) - normMsgTs(b.m)) * dir) || ((Number(a.m.id || 0) - Number(b.m.id || 0)) * dir));
 }
+
 function sortThreadGroups(entries, mode) {
+  const dir = (globalSortDir === 'asc') ? 1 : -1;
+  const isVirt = Boolean(currentArea && currentArea.is_virtual);
   return entries.sort((a, b) => {
     const itemsA = a[1], itemsB = b[1];
-    if (mode === 'subj') return a[0].localeCompare(b[0], 'ru');
-    if (mode === 'oldest') return Math.min(...itemsA.map(x => Number(x.m.id || 0))) - Math.min(...itemsB.map(x => Number(x.m.id || 0)));
-    if (mode === 'date_desc') return Math.max(...itemsB.map(x => Number(x.m.date || 0))) - Math.max(...itemsA.map(x => Number(x.m.date || 0)));
-    return Math.max(...itemsB.map(x => Number(x.m.id || 0))) - Math.max(...itemsA.map(x => Number(x.m.id || 0)));
+    if (mode === 'subj') return a[0].localeCompare(b[0], 'ru') * dir;
+    if (mode === 'id' && !isVirt) {
+      const vA = dir === 1 ? Math.min(...itemsA.map(x => Number(x.m.id || 0))) : Math.max(...itemsA.map(x => Number(x.m.id || 0)));
+      const vB = dir === 1 ? Math.min(...itemsB.map(x => Number(x.m.id || 0))) : Math.max(...itemsB.map(x => Number(x.m.id || 0)));
+      return (vA - vB) * dir;
+    }
+    const tA = dir === 1 ? Math.min(...itemsA.map(x => normMsgTs(x.m))) : Math.max(...itemsA.map(x => normMsgTs(x.m)));
+    const tB = dir === 1 ? Math.min(...itemsB.map(x => normMsgTs(x.m))) : Math.max(...itemsB.map(x => normMsgTs(x.m)));
+    return (tA - tB) * dir;
   });
 }
+
 function toggleEchoSelectMode() {
   echoSelectMode = !echoSelectMode; selectedEchoIds.clear();
   const btn = document.getElementById('btnEchoSelectMode');
@@ -288,19 +440,87 @@ function toggleEchoItemSelect(id, checked, e) { if (e) e.stopPropagation(); id =
 function toggleEchoGroupSelect(ids, checked, e) { if (e) e.stopPropagation(); ids.forEach(id => checked ? selectedEchoIds.add(Number(id)) : selectedEchoIds.delete(Number(id))); updateEchoActionBtn(); renderAreaMsgs(); }
 function markSelectedEchoUnread() {
   if (!currentArea || !selectedEchoIds.size) return;
-  const fSet = getEchoForcedUnreadSet(currentArea.id);
-  selectedEchoIds.forEach(id => fSet.add(Number(id)));
-  saveEchoForcedUnreadSet(currentArea.id, fSet);
-  selectedEchoIds.clear(); echoSelectMode = false;
-  const btn = document.getElementById('btnEchoSelectMode'); if (btn) { btn.classList.remove('active'); btn.textContent = 'Выбрать...'; }
-  updateEchoActionBtn(); renderAreaMsgs();
+  if (currentArea.is_virtual) {
+    const cpRead = getCpReadSet();
+    const nmRead = getReadNetmailSet();
+    let nmChanged = false;
+    for (const m of (currentMsgs || [])) {
+      if (!m || !selectedEchoIds.has(Number(m.id))) continue;
+      if (m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL') {
+        nmRead.delete(Number(m.id));
+        nmChanged = true;
+      } else {
+        const key = String(m.msgid || (String(m.echoarea_id || 0) + '_' + String(m.id || 0)));
+        cpRead.delete(key);
+        const rA = areas.find(a => Number(a.id) === Number(m.echoarea_id) || String(a.name).toUpperCase() === String(m.area_name || '').toUpperCase());
+        if (rA) {
+          const rf = getEchoForcedUnreadSet(rA.id);
+          rf.add(Number(m.id));
+          saveEchoForcedUnreadSet(rA.id, rf);
+        }
+      }
+    }
+    try { localStorage.setItem('gw_cp_read_' + (currentUser ? currentUser.id : 0), JSON.stringify([...cpRead].slice(-1000))); } catch (e) {}
+    if (nmChanged) {
+      try { localStorage.setItem('gw_read_nm_' + (currentUser ? currentUser.id : 0), JSON.stringify([...nmRead].slice(-500))); } catch (e) {}
+      updateNetmailBadge();
+    }
+  } else {
+    const fSet = getEchoForcedUnreadSet(currentArea.id);
+    selectedEchoIds.forEach(id => fSet.add(Number(id)));
+    saveEchoForcedUnreadSet(currentArea.id, fSet);
+  }
+  selectedEchoIds.clear();
+  echoSelectMode = false;
+  const btn = document.getElementById('btnEchoSelectMode');
+  if (btn) { btn.classList.remove('active'); btn.textContent = 'Выбрать...'; }
+  updateEchoActionBtn();
+  renderAreaMsgs();
 }
+
 function toggleEchoThreadMode() { echoThreadMode = !echoThreadMode; const btn = document.getElementById('btnEchoThreads'); if (btn) btn.classList.toggle('active', echoThreadMode); renderAreaMsgs(); }
 function toggleEchoThread(key) { expandedEchoThreads.has(key) ? expandedEchoThreads.delete(key) : expandedEchoThreads.add(key); renderAreaMsgs(); }
+
+
+let nmSelectMode = false, selectedNmIds = new Set(), expandedNmThreads = new Set();
+function toggleNmThread(key) { expandedNmThreads.has(key) ? expandedNmThreads.delete(key) : expandedNmThreads.add(key); renderNetmail(); }
+function toggleNmSelectMode() {
+  nmSelectMode = !nmSelectMode; selectedNmIds.clear();
+  const btn = document.getElementById('btnNmSelectMode');
+  if (btn) { btn.classList.toggle('active', nmSelectMode); btn.textContent = nmSelectMode ? 'Отмена' : 'Выбрать...'; }
+  updateNmActionBtn(); renderNetmail();
+}
+function updateNmActionBtn() {
+  const b = document.getElementById('btnNmMarkUnread'); if (!b) return;
+  b.classList.toggle('hidden', !nmSelectMode); b.textContent = 'Пометить непрочитанным (' + selectedNmIds.size + ')';
+}
+function toggleNmItemSelect(id, checked, e) { if (e) e.stopPropagation(); id = Number(id); checked ? selectedNmIds.add(id) : selectedNmIds.delete(id); updateNmActionBtn(); }
+function toggleNmGroupSelect(ids, checked, e) { if (e) e.stopPropagation(); ids.forEach(id => checked ? selectedNmIds.add(Number(id)) : selectedNmIds.delete(Number(id))); updateNmActionBtn(); renderNetmail(); }
+function markSelectedNmUnread() {
+  if (!selectedNmIds.size) return;
+  const s = getReadNetmailSet();
+  selectedNmIds.forEach(id => s.delete(Number(id)));
+  localStorage.setItem('gw_read_nm_' + (currentUser ? currentUser.id : 0), JSON.stringify([...s].slice(-500)));
+  selectedNmIds.clear(); nmSelectMode = false;
+  const btn = document.getElementById('btnNmSelectMode'); if (btn) { btn.classList.remove('active'); btn.textContent = 'Выбрать...'; }
+  updateNmActionBtn(); updateNetmailBadge(); renderNetmail();
+}
 
 let token = localStorage.getItem('gw_token') || '';
 let currentUser = JSON.parse(localStorage.getItem('gw_user') || 'null');
 let areas = [], currentArea = null, currentMsgs = [], currentMsgIdx = -1;
+const areaBaseUnread = new Map();
+function syncBaseUnread(list) {
+  (list || []).forEach(a => {
+    const id = Number(a.id), u = Math.max(0, Number(a.unread_msgs || 0));
+    if (!areaBaseUnread.has(id) || u <= areaBaseUnread.get(id)) areaBaseUnread.set(id, u);
+  });
+}
+function getDeltaTag(a) {
+  const u = Math.max(0, Number((a && a.unread_msgs) || 0));
+  const d = u ? Math.max(0, u - (areaBaseUnread.has(Number(a.id)) ? areaBaseUnread.get(Number(a.id)) : u)) : 0;
+  return d > 0 ? ' <span style="color:#ff0000;font-weight:normal;">(+' + d + ')</span>' : '';
+}
 let netmailMsgs = [], showKludges = false, composeMode = 'echo', replyMsgObj = null, afLinks = [], afAreasList = [];
 
 let appIsOnline = navigator.onLine;
@@ -379,6 +599,97 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(probeNetworkStatus, 5000);
 
+let isBgPolling = false;
+async function backgroundPoll() {
+  if (isBgPolling || !token || !currentUser || !appIsOnline || document.visibilityState === "hidden") return;
+  isBgPolling = true;
+  try {
+    const freshAreas = await api("/api/areas");
+    if (Array.isArray(freshAreas)) {
+      const prevMap = new Map((areas || []).map(a => [Number(a.id), a]));
+      let areasChanged = freshAreas.length !== (areas || []).length;
+      areas = freshAreas.map(a => {
+        const prev = prevMap.get(Number(a.id));
+        const lr = Math.max(Number(a.last_read_id || 0), prev ? Number(prev.last_read_id || 0) : 0);
+        const forcedCnt = getEchoForcedUnreadSet(a.id).size;
+        const unread = Math.max(0, Number(a.unread_msgs || 0)) + forcedCnt;
+        if (!prev || Number(prev.unread_msgs || 0) !== unread || Number(prev.total_msgs || 0) !== Number(a.total_msgs || 0) || Number(prev.max_id || 0) !== Number(a.max_id || 0)) {
+          areasChanged = true;
+        }
+        return Object.assign({}, a, { last_read_id: lr, can_write: a.can_write !== false });
+      });
+      syncBaseUnread(areas);
+      if (areasChanged) {
+        try { localStorage.setItem("gw_areas_cache_" + (currentUser ? currentUser.id : 0), JSON.stringify(areas)); } catch (e) {}
+        await idbPutAll("areas", areas);
+        await autoCacheUnreadAreas();
+      }
+      if (currentArea && !currentArea.is_virtual && !currentArea.is_drafts) {
+        const upCur = areas.find(a => Number(a.id) === Number(currentArea.id));
+        if (upCur) {
+          currentArea.last_read_id = Math.max(Number(currentArea.last_read_id || 0), Number(upCur.last_read_id || 0));
+          currentArea.unread_msgs = upCur.unread_msgs;
+          currentArea.total_msgs = upCur.total_msgs;
+          if (!document.getElementById("areaMsgsView").classList.contains("hidden")) document.getElementById("currentAreaTitle").innerHTML = esc(currentArea.name) + getDeltaTag(currentArea);
+        }
+      }
+      if (areasChanged && !document.getElementById("areasView").classList.contains("hidden")) {
+        renderAreas();
+      }
+    }
+
+    if (currentArea && !currentArea.is_virtual && !currentArea.is_drafts && Number.isFinite(Number(currentArea.id))) {
+      const aid = Number(currentArea.id);
+      const freshMsgs = await api("/api/areas/" + aid + "/messages?limit=150");
+      if (Array.isArray(freshMsgs)) {
+        await idbPutAll("messages", freshMsgs);
+        if (currentArea && Number(currentArea.id) === aid) {
+          const merged = await mergePending(aid, freshMsgs);
+          const prevSig = (currentMsgs || []).map(m => String(m.id) + ":" + (m.is_pending ? 1 : 0)).join(",");
+          const nextSig = merged.map(m => String(m.id) + ":" + (m.is_pending ? 1 : 0)).join(",");
+          if (prevSig !== nextSig) {
+            currentMsgs = merged;
+            updateOfflineCacheBadge("echo", aid);
+            if (!document.getElementById("areaMsgsView").classList.contains("hidden") && !echoSelectMode) {
+              renderAreaMsgs();
+            }
+          }
+        }
+      }
+    } else if (currentArea && currentArea.id === "crosspost" && !document.getElementById("areaMsgsView").classList.contains("hidden") && !echoSelectMode) {
+      const folders = getCrosspostFolders();
+      const cfg = folders.find(f => f.id === currentArea.cp_id) || folders[0];
+      if (cfg) {
+        const nextCp = await getCrosspostMatchesForFolder(cfg);
+        if (nextCp.length !== (currentMsgs || []).length) {
+          currentMsgs = nextCp;
+          renderAreaMsgs();
+        }
+      }
+    }
+
+    const freshNm = await api("/api/netmail");
+    if (Array.isArray(freshNm)) {
+      const prevNmSig = (netmailMsgs || []).map(m => String(m.id)).join(",");
+      const nextNmSig = freshNm.map(m => String(m.id)).join(",");
+      if (prevNmSig !== nextNmSig) {
+        netmailMsgs = freshNm;
+        try { await idbPutAll("netmail", netmailMsgs); } catch (e) {}
+        updateNetmailBadge(netmailMsgs);
+        if (!document.getElementById("areasView").classList.contains("hidden")) renderAreas();
+        if (!document.getElementById("netmailView").classList.contains("hidden") && !nmSelectMode) renderNetmail();
+      }
+    }
+  } catch (e) {
+  } finally {
+    isBgPolling = false;
+  }
+}
+setInterval(backgroundPoll, 5000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") setTimeout(backgroundPoll, 400);
+});
+
 async function sha256Hex(str) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
@@ -415,15 +726,26 @@ function logout(force) {
 
 async function enterApp() {
   document.getElementById('loginView').classList.add('hidden');
-  document.getElementById('mainNav').style.display = 'flex';
+  document.getElementById('mainNav').style.display = 'none';
   document.getElementById('btnSyncOffline').style.display = 'inline-block';
   const sw = document.getElementById('settingsWrap'); if (sw) sw.style.display = 'inline-block';
   const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (' → ' + currentUser.post_ftn_address) : '';
   document.getElementById('userAddr').textContent = currentUser.ftn_address + postInfo;
   if (currentUser.is_admin) document.getElementById('tabUsers').classList.remove('hidden');
   await updateOutboxBadge();
+  applyServerProfileSettings(currentUser);
+  if (appIsOnline) {
+    try {
+      const meFresh = await api('/api/me');
+      if (meFresh && meFresh.user) {
+        currentUser = meFresh.user;
+        localStorage.setItem('gw_user', JSON.stringify(currentUser));
+        applyServerProfileSettings(currentUser);
+      }
+    } catch (e) {}
+  }
   await updateOfflineCacheBadge("all");
-  if (appIsOnline) { fetchAndCacheSent().then(() => renderAreas()).catch(() => {}); api("/api/netmail").then(l => { netmailMsgs = l; updateNetmailBadge(l); }).catch(() => {}); }
+  if (appIsOnline) { fetchAndCacheSent().then(() => renderAreas()).catch(() => {}); api("/api/netmail").then(l => { netmailMsgs = l; updateNetmailBadge(l); renderAreas(); }).catch(() => {}); }
   switchTab('areas');
 }
 
@@ -476,7 +798,9 @@ function openHelp() {
       items: [
         ['Настройки → «Только новые»', 'Показывать только непрочитанные эхи и письма'],
         ['Настройки → «Сначала RW»', 'Поднять эхи с правом записи [RW] в верх списка'],
-        ['Настройки → Сортировка', 'Выбрать порядок: Сначала новые, По порядку, По дате, По теме'],
+        ['Настройки → Сортировка', 'Выбрать критерий сортировки: По дате, По номеру или По теме'],
+        ['Кнопка «Спад» (нажата, подсвечена)', 'Сортировка по убыванию: от новых к старым, от больших номеров к меньшим, от Я к А'],
+        ['Кнопка «Рост» (не нажата)', 'Сортировка по возрастанию: от старых к новым, от меньших номеров к большим, от А к Я'],
         ['Настройки → «Прочитать все»', 'Отметить все сообщения в текущем открытом разделе прочитанными'],
         ['Настройки → «Подписка»', 'Подписаться на эхи (+ЭХА), отписаться и настроить Web-режим'],
         ['Настройки → «Профиль»', 'Настроить имя, Origin, права модератора, шаблон письма и кнопку «Выход»'],
@@ -512,12 +836,33 @@ function openHelp() {
       '<div style="color:var(--cyan);font-weight:bold;border-bottom:1px solid var(--border);padding-bottom:3px;margin-bottom:6px;">' + esc(sec.title) + '</div>' +
       sec.items.map(([key, desc]) =>
         '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:4px 0;border-bottom:1px dashed rgba(255,255,255,0.06);">' +
-          '<span style="color:var(--gold);font-weight:bold;flex:1;">' + esc(key) + '</span>' +
+          '<span style="color:var(--gold);flex:1;">' + esc(key) + '</span>' +
           '<span style="color:var(--text);text-align:right;flex:1;">' + esc(desc) + '</span>' +
         '</div>'
       ).join('') +
     '</div>'
   ).join('');
+}
+
+
+async function reloadAppPage(hardReset) {
+  if (hardReset) {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.update()));
+      }
+    } catch (e) {}
+    const url = new URL(window.location.href);
+    url.searchParams.set('_cb', Date.now());
+    window.location.replace(url.toString());
+    return;
+  }
+  window.location.reload();
 }
 
 function openAbout() {
@@ -526,17 +871,39 @@ function openAbout() {
     s1: 'Rmlkb05ldCBFZGl0b3IgZm9yIGpOb2Rl',
     s2: '0YHQsNC80YvQuSDQsdGL0YHRgtGA0YvQuSDQvNGD0LvRjNGC0LjQv9C70LDRgtGE0L7RgNC80LXQvdC90YvQuSBGaWRvLdGA0LXQtNCw0LrRgtC+0YAg0LIg0LzQuNGA0LU=',
     s3: 'V2luZG93cywgTGludXgsIE1hY09TLCBBbmRyb2lkLCBpT1MuLi4gRmlkbyDQuNC3INC60LDQttC00L7Qs9C+INGD0YLRjtCz0LAh',
-    c: 'Q29weXJpZ2h0IChjKSAyMDI2IDI6NTAvNzAw'
+    c: 'Q29weXJpZ2h0IChjKSAyMDI2IDI6NTAvNzAw',
+    l1: '0K3RgtC+INGB0LLQvtCx0L7QtNC90L7QtSDQv9GA0L7Qs9GA0LDQvNC80L3QvtC1INC+0LHQtdGB0L/QtdGH0LXQvdC40LU6INCy0Ysg0LzQvtC20LXRgtC1INGA0LDRgdC/0YDQvtGB0YLRgNCw0L3Rj9GC0Ywg0Lgg0LjQt9C80LXQvdGP0YLRjCDQtdCz0L4g0L3QsCDRg9GB0LvQvtCy0LjRj9GFINCh0YLQsNC90LTQsNGA0YLQvdC+0Lkg0L7QsdGJ0LXRgdGC0LLQtdC90L3QvtC5INC70LjRhtC10L3Qt9C40Lgg0JDRhNGE0LXRgNC+IEdOVSAoR05VIEFHUEwpINCy0LXRgNGB0LjQuCAzINC40LvQuCDQsdC+0LvQtdC1INC/0L7Qt9C00L3QtdC5Lg==',
+    l2: '0J/RgNC+0LPRgNCw0LzQvNCwINGA0LDRgdC/0YDQvtGB0YLRgNCw0L3Rj9C10YLRgdGPINCyINC90LDQtNC10LbQtNC1LCDRh9GC0L4g0L7QvdCwINCx0YPQtNC10YIg0L/QvtC70LXQt9C90L7QuSwg0L3QviDQkdCV0Jcg0JrQkNCa0JjQpS3Qm9CY0JHQniDQk9CQ0KDQkNCd0KLQmNCZLg==',
+    src: '0JjRgdGF0L7QtNC90YvQuSDQutC+0LQ6',
+    l3: '0KLQtdC60YHRgiDQu9C40YbQtdC90LfQuNC4IEdOVSBBR1BMdjM='
   };
-  const setTxt = (id, b64) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = b64DecodeUtf8(b64);
-  };
-  setTxt('aboutTitle', payload.t);
-  setTxt('aboutSub1', payload.s1);
-  setTxt('aboutSub2', payload.s2);
-  setTxt('aboutSub3', payload.s3);
-  setTxt('aboutCopy', payload.c);
+  const setTxt = (id, b64) => { const el = document.getElementById(id); if (el) el.textContent = b64DecodeUtf8(b64); };
+  setTxt('aboutTitle', payload.t); setTxt('aboutSub1', payload.s1);
+  setTxt('aboutSub2', payload.s2); setTxt('aboutSub3', payload.s3);
+  setTxt('aboutCopy', payload.c); setTxt('aboutLic1', payload.l1);
+  setTxt('aboutLic2', payload.l2); setTxt('aboutSrcLbl', payload.src);
+  setTxt('aboutLicLink', payload.l3);
+}
+
+async function openLicenseModal() {
+  const modal = document.getElementById('licenseModal'), box = document.getElementById('licenseTextBox');
+  if (!modal || !box) return;
+  modal.classList.remove('hidden'); modal.style.display = 'flex';
+  const cached = localStorage.getItem('gw_agpl_text');
+  if (cached) box.textContent = cached;
+  try {
+    const res = await fetch('/LICENSE.txt');
+    if (res && res.ok) {
+      const txt = await res.text();
+      box.textContent = txt;
+      try { localStorage.setItem('gw_agpl_text', txt); } catch (e) {}
+    }
+  } catch (e) { if (!cached) box.textContent = 'Не удалось загрузить файл лицензии в офлайне.'; }
+}
+
+function closeLicenseModal() {
+  const modal = document.getElementById('licenseModal');
+  if (modal) { modal.classList.add('hidden'); modal.style.display = 'none'; }
 }
 
 async function switchTab(tab) {
@@ -546,8 +913,8 @@ async function switchTab(tab) {
     activeDraftId = null;
   }
   hideAllViews();
-  if (tab === 'areas') { updateOfflineCacheBadge('all'); document.getElementById('tabAreas').classList.add('active'); document.getElementById('areasView').classList.remove('hidden'); await loadAreas(); }
-  else if (tab === 'netmail') { updateOfflineCacheBadge('netmail'); document.getElementById('tabNetmail').classList.add('active'); document.getElementById('netmailView').classList.remove('hidden'); await loadNetmail(); setNmFilter('in'); }
+  if (tab === 'areas') { updateOfflineCacheBadge('all'); if (document.getElementById('tabAreas')) document.getElementById('tabAreas').classList.add('active'); document.getElementById('areasView').classList.remove('hidden'); await loadAreas(); }
+  else if (tab === 'netmail') { updateOfflineCacheBadge('netmail'); if (document.getElementById('tabNetmail')) document.getElementById('tabNetmail').classList.add('active'); document.getElementById('netmailView').classList.remove('hidden'); await loadNetmail(); setNmFilter('in'); }
   else if (tab === 'areafix') { updateOfflineCacheBadge('all'); document.getElementById('tabAreafix').classList.add('active'); document.getElementById('areafixView').classList.remove('hidden'); await loadAreafix(); }
   else if (tab === 'outbox') { updateOfflineCacheBadge('all'); document.getElementById('tabOutbox').classList.add('active'); document.getElementById('outboxView').classList.remove('hidden'); await renderOutbox(); }
   else if (tab === 'profile') { updateOfflineCacheBadge('all'); document.getElementById('profileView').classList.remove('hidden'); await openProfile(); }
@@ -570,7 +937,7 @@ async function loadAreas() {
 
   try {
     const freshAreas = await api("/api/areas");
-    areas = freshAreas.map(a => Object.assign({}, a, { can_write: a.can_write !== false }));
+    areas = freshAreas.map(a => Object.assign({}, a, { can_write: a.can_write !== false })); syncBaseUnread(areas);
     try { localStorage.setItem(lsKey, JSON.stringify(areas)); } catch (e) {}
     await idbPutAll("areas", areas);
     renderAreas();
@@ -586,23 +953,137 @@ async function renderAreas() {
   const filter = document.getElementById('areaFilter').value.trim().toLowerCase(), onlyUnread = globalOnlyUnread, list = document.getElementById('areasList');
   let filtered = areas.filter(a => (!filter || a.name.toLowerCase().includes(filter) || (a.description || '').toLowerCase().includes(filter)) && (!onlyUnread || (a.unread_msgs && a.unread_msgs > 0)));
   if (globalRwFirst) filtered = filtered.slice().sort((a, b) => ((b.can_write !== false ? 1 : 0) - (a.can_write !== false ? 1 : 0)) || String(a.name).localeCompare(String(b.name)));
+
+  const modSet = new Set(((currentUser && currentUser.mod_areas) || []).map(x => String(x).toUpperCase()));
+  const areaById = new Map((areas || []).map(a => [Number(a.id), a]));
+  const isVirtItemUnread = m => isVirtualMsgUnread(m);
+
   let vHtml = '';
+
+  // 1. Нетмейл (без скобок, Bold только если есть непрочитанные)
+  try {
+    const readSet = getReadNetmailSet();
+    const nmTotal = Array.isArray(netmailMsgs) ? netmailMsgs.length : 0;
+    const nmUnread = Array.isArray(netmailMsgs) ? netmailMsgs.filter(m => isIncomingNetmail(m) && !readSet.has(Number(m.id))).length : 0;
+    if ((!filter || 'нетмейл netmail личная почта'.includes(filter)) && (!onlyUnread || nmUnread > 0)) {
+      const nmBold = nmUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;';
+      vHtml += '<div class="area-row" onclick="switchTab(\'netmail\')" style="background:rgba(92,225,230,0.09);border-bottom:1px solid var(--border);">' +
+        '<div><div class="area-name" style="color:var(--gold);' + nmBold + '">Нетмейл</div>' +
+        '<div class="area-desc">Личная почта (Netmail)</div></div>' +
+        '<span class="badge ' + (nmUnread > 0 ? '' : 'zero') + '">' + nmUnread + ' / ' + nmTotal + '</span></div>';
+    }
+  } catch (e) {}
+
+  // 2. Кросс-постные папки, [ Отправленные ], [ Черновики ] — Bold только если есть непрочитанные
   try {
     for (const cpCfg of getCrosspostFolders()) {
       const cpList = await getCrosspostMatchesForFolder(cpCfg);
+      const cpUnread = cpList.filter(isVirtItemUnread).length;
+      if (onlyUnread && cpUnread === 0) continue;
       const safeId = String(cpCfg.id).replace(/'/g, "\\'");
-      vHtml += '<div class="area-row" onclick="openCrosspostArea(\'' + safeId + '\')" style="background:rgba(92,225,230,0.06);border-bottom:1px solid var(--border);"><div><div class="area-name" style="color:var(--cyan);font-weight:bold;">[ ' + esc(cpCfg.name || 'ПАПКА') + ' ]</div><div class="area-desc">Кросс-постная папка по фильтрам</div></div><span class="badge">' + cpList.length + '</span></div>';
+      const cpBold = cpUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;';
+      vHtml += '<div class="area-row" onclick="openCrosspostArea(\'' + safeId + '\')" style="background:rgba(92,225,230,0.06);border-bottom:1px solid var(--border);">' +
+        '<div><div class="area-name" style="color:var(--cyan);' + cpBold + '">[ ' + esc(cpCfg.name || 'ПАПКА') + ' ]</div>' +
+        '<div class="area-desc">Кросс-постная папка по фильтрам</div></div>' +
+        '<span class="badge ' + (cpUnread > 0 ? '' : 'zero') + '">' + (cpUnread > 0 ? (cpUnread + ' / ') : '') + cpList.length + '</span></div>';
     }
+
     const sntList = getAllSentSafe();
-    vHtml += '<div class="area-row" onclick="openSentArea()" style="background:rgba(110,222,138,0.05);border-bottom:1px solid var(--border);"><div><div class="area-name" style="color:var(--green,#6ede8a);font-weight:bold;">[ Отправленные ]</div><div class="area-desc">Ваши отправленные сообщения в эхи</div></div><span class="badge zero">' + sntList.length + '</span></div>';
+    const sntUnread = sntList.filter(isVirtItemUnread).length;
+    if (!onlyUnread || sntUnread > 0) {
+      const sntBold = sntUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;';
+      vHtml += '<div class="area-row" onclick="openSentArea()" style="background:rgba(110,222,138,0.05);border-bottom:1px solid var(--border);">' +
+        '<div><div class="area-name" style="color:var(--green,#6ede8a);' + sntBold + '">[ Отправленные ]</div>' +
+        '<div class="area-desc">Ваши отправленные сообщения (эхи и Netmail)</div></div>' +
+        '<span class="badge ' + (sntUnread > 0 ? '' : 'zero') + '">' + sntList.length + '</span></div>';
+    }
+
     const drfs = getAllDraftsSafe();
-    if (drfs.length > 0) vHtml += '<div class="area-row" onclick="openDraftsArea()" style="background:rgba(245,203,92,0.06);border-bottom:1px solid var(--border);"><div><div class="area-name" style="color:var(--gold);font-weight:bold;">[ Черновики ]</div><div class="area-desc">Неотправленные сообщения и ответы</div></div><span class="badge">' + drfs.length + '</span></div>';
+    if (drfs.length > 0) {
+      vHtml += '<div class="area-row" onclick="openDraftsArea()" style="background:rgba(245,203,92,0.06);border-bottom:1px solid var(--border);">' +
+        '<div><div class="area-name" style="color:var(--gold);font-weight:bold;">[ Черновики ]</div>' +
+        '<div class="area-desc">Неотправленные сообщения и ответы</div></div>' +
+        '<span class="badge">' + drfs.length + '</span></div>';
+    }
   } catch (e) {}
+
   if (!filtered.length && !vHtml) { list.innerHTML = '<div style="padding:12px;color:var(--muted);">Нет эхоконференций по фильтру.</div>'; return; }
-  list.innerHTML = vHtml + filtered.map(a => '<div class="area-row" onclick="openArea(' + a.id + ')"><div><div class="area-name">' + esc(a.name) + (a.can_write !== false ? ' <span style="color:var(--green,#4caf50);font-size:0.8em;">[RW]</span>' : ' <span style="color:var(--muted);font-size:0.8em;">[RO]</span>') + '</div><div class="area-desc">' + esc(a.description || '') + '</div></div><span class="badge ' + (a.unread_msgs > 0 ? '' : 'zero') + '">' + (a.unread_msgs || 0) + ' / ' + (a.total_msgs || 0) + '</span></div>').join('');
+  list.innerHTML = vHtml + filtered.map(a => {
+    const hasUnread = Number(a.unread_msgs || 0) > 0;
+    const nameStyle = hasUnread ? 'font-weight:bold;' : 'font-weight:normal;';
+    const rwTag = a.can_write !== false
+      ? ' <span style="color:var(--green,#4caf50);font-size:0.8em;font-weight:normal;">[RW]</span>'
+      : ' <span style="color:var(--muted);font-size:0.8em;font-weight:normal;">[RO]</span>';
+    const modTag = (a.can_write !== false && modSet.has(String(a.name).toUpperCase()))
+      ? ' <span style="color:var(--red,#ff6b6b);font-size:0.8em;font-weight:bold;">M</span>'
+      : '';
+    const effUnread = Math.max(Number(a.unread_msgs || 0), getEchoForcedUnreadSet(a.id).size);
+    const rawDt = a.last_msg_date;
+    const numDt = Number(rawDt);
+    const dObj = !rawDt ? null : (Number.isFinite(numDt) && numDt > 0 ? new Date(numDt < 1e12 ? numDt * 1000 : numDt) : new Date(rawDt));
+    const ldt = (dObj && !isNaN(dObj.getTime())) ? dObj.toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit' }).replace(',', '') : '—';
+    return '<div class="area-row" onclick="openArea(' + a.id + ')"><div style="flex:1;min-width:0;"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div class="area-name" style="' + (effUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;') + '">' + esc(a.name) + rwTag + modTag + getDeltaTag(a) + '</div><span class="badge ' + (effUnread > 0 ? '' : 'zero') + '">' + effUnread + ' / ' + (a.total_msgs || 0) + '</span></div><div class="area-desc">' + esc(a.description || '') + '</div><div class="area-desc" style="text-align:right;margin-top:2px;">Последнее: ' + ldt + '</div></div></div>';
+  }).join('');
+}
+
+
+let pendingTossTimer = null;
+
+async function checkPendingTossingStatus() {
+  if (!token || !currentUser || !appIsOnline) return;
+  let pendList = [];
+  try { pendList = await idbGetAll('pending'); } catch (e) { return; }
+  if (!Array.isArray(pendList) || !pendList.length) return;
+
+  const areaIds = [...new Set(pendList.map(p => Number(p.echoarea_id)).filter(id => id > 0))];
+  let changed = false;
+
+  for (const aid of areaIds) {
+    try {
+      const serverMsgs = await api('/api/areas/' + aid + '/messages?limit=150');
+      if (!Array.isArray(serverMsgs) || !serverMsgs.length) continue;
+      const serverMsgids = new Set(serverMsgs.map(m => String(m.msgid || '').trim()).filter(Boolean));
+      const areaPend = pendList.filter(p => Number(p.echoarea_id) === aid);
+      let areaChanged = false;
+
+      for (const p of areaPend) {
+        const pMid = String(p.msgid || '').trim();
+        const matched = (pMid && serverMsgids.has(pMid)) || serverMsgs.some(sm =>
+          String(sm.subject || '').trim() === String(p.subject || '').trim() &&
+          String(sm.from_name || '').trim().toLowerCase() === String(p.from_name || '').trim().toLowerCase() &&
+          Math.abs(Number(sm.date || 0) - Number(p.date || 0)) < 300000
+        );
+        if (matched) {
+          await idbDeletePending(p.local_id);
+          areaChanged = true;
+          changed = true;
+        }
+      }
+
+      if (areaChanged) {
+        try { await idbPutAll('messages', serverMsgs); } catch (e) {}
+        if (currentArea && Number(currentArea.id) === aid && !document.getElementById('areaMsgsView').classList.contains('hidden')) {
+          currentMsgs = await mergePending(aid, serverMsgs);
+          renderAreaMsgs();
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (changed && !document.getElementById('areasView').classList.contains('hidden')) {
+    try { areas = await api('/api/areas'); renderAreas(); } catch (e) {}
+  }
+}
+
+function startPendingTossWatcher() {
+  if (pendingTossTimer) return;
+  pendingTossTimer = setInterval(checkPendingTossingStatus, 5000);
 }
 
 async function openArea(areaId) {
+  if (areaId === 'sent') return openSentArea();
+  if (areaId === 'crosspost') return openCrosspostArea(currentArea && currentArea.cp_id);
+  if (areaId === 'drafts') return openDraftsArea();
   const numId = Number(areaId);
   currentArea = areas.find(a => Number(a.id) === numId) || { id: numId, name: 'Эха #' + numId, last_read_id: 0 };
   expandedEchoThreads.clear();
@@ -613,7 +1094,7 @@ async function openArea(areaId) {
 
   hideAllViews();
   document.getElementById("areaMsgsView").classList.remove("hidden");
-  document.getElementById("currentAreaTitle").textContent = currentArea.name;
+  document.getElementById("currentAreaTitle").innerHTML = esc(currentArea.name) + getDeltaTag(currentArea);
   currentMsgs = [];
   renderAreaMsgs();
 
@@ -624,7 +1105,7 @@ async function openArea(areaId) {
       const found = areas.find(a => Number(a.id) === numId);
       if (found) {
         currentArea = found;
-        document.getElementById("currentAreaTitle").textContent = currentArea.name;
+        document.getElementById("currentAreaTitle").innerHTML = esc(currentArea.name) + getDeltaTag(currentArea);
       }
     }
     const cachedMsgs = await idbGetByArea(numId);
@@ -656,17 +1137,30 @@ function renderAreaMsgs() {
   const onlyUnread = globalOnlyUnread;
 
   const fmtMsg = (m, idx, indent) => {
-    const unread = isEchoMsgUnread(m, lr, fSet);
+    const unread = (currentArea && currentArea.is_virtual) ? isVirtualMsgUnread(m) : isEchoMsgUnread(m, lr, fSet);
     const dt = m.date ? new Date(Number(m.date)).toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
     const tag = m.is_pending ? '[⏳ Ожидает тоссинга] ' : '';
     const realAreaName = m.area_name || (m.echoarea_id ? (areas.find(a => Number(a.id) === Number(m.echoarea_id))?.name || '') : '');
-    const areaSuffix = (currentArea && currentArea.is_virtual && realAreaName) ? (' <span style="color:var(--cyan);font-size:0.85em;">[' + esc(realAreaName) + ']</span>') : '';
+    const isSentNm = Boolean(currentArea && currentArea.id === 'sent' && (m.mode === 'netmail' || String(realAreaName).toUpperCase() === 'NETMAIL'));
+    const subjColorStyle = isSentNm ? ' style="color:#ff8fab;"' : '';
+    const areaSuffix = (currentArea && currentArea.is_virtual && realAreaName) ? (' <span style="color:' + (isSentNm ? '#ff8fab' : 'var(--cyan)') + ';font-size:0.85em;">[' + esc(realAreaName) + ']</span>') : '';
     const canSel = echoSelectMode && !m.is_pending;
     const cb = canSel ? '<input type="checkbox" ' + (selectedEchoIds.has(Number(m.id)) ? 'checked' : '') + ' onclick="toggleEchoItemSelect(' + Number(m.id) + ', this.checked, event)" style="width:18px;height:18px;margin:0 8px 0 0;flex-shrink:0;" />' : '';
+    const ownKind = getOwnMessageKind(m);
+    const rowBgStyle = ownKind === 'self'
+      ? (indent ? 'padding-left:24px;border-left:3px solid #3cb371;background:rgba(46,139,87,0.18);' : 'border-left:3px solid #3cb371;background:rgba(46,139,87,0.16);')
+      : ownKind === 'robot'
+        ? (indent ? 'padding-left:24px;border-left:3px solid #236b43;background:rgba(22,74,48,0.26);' : 'border-left:3px solid #236b43;background:rgba(22,74,48,0.24);')
+        : (indent ? 'padding-left:24px;border-left:2px solid var(--border);background:rgba(255,255,255,0.015);' : '');
+    const authorHtml = ownKind === 'self'
+      ? '<span style="color:var(--green, #4caf50);">' + esc(m.from_name) + '</span>'
+      : ownKind === 'robot'
+        ? '<span style="color:#388e5a;">' + esc(m.from_name) + '</span>'
+        : esc(m.from_name);
     const click = canSel ? 'toggleEchoItemSelect(' + Number(m.id) + ', !selectedEchoIds.has(' + Number(m.id) + ')); renderAreaMsgs();' : 'openMessage(' + idx + ', \'echo\')';
-    return '<div class="msg-row ' + (unread ? 'msg-unread' : '') + '" style="' + (indent ? 'padding-left:24px;border-left:2px solid var(--border);background:rgba(255,255,255,0.015);' : '') + '" onclick="' + click + '">' +
+    return '<div class="msg-row ' + (unread ? 'msg-unread' : '') + '" style="' + rowBgStyle + '" onclick="' + click + '">' +
       '<div style="display:flex;align-items:center;overflow:hidden;text-overflow:ellipsis;flex:1;">' + cb +
-        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj">' + tag + (unread ? '● ' : '') + esc(m.subject || '(без темы)') + areaSuffix + '</div><div class="area-desc">' + esc(m.from_name) + ' (' + esc(m.from_ftn_addr) + ') → ' + esc(m.to_name) + '</div></div>' +
+        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj"' + subjColorStyle + '>' + tag + (unread ? '● ' : '') + esc(m.subject || '(без темы)') + areaSuffix + '</div><div class="area-desc">' + authorHtml + ' (' + esc(m.from_ftn_addr) + ') → ' + esc(m.to_name) + '</div></div>' +
       '</div><div class="area-desc" style="white-space:nowrap;">' + dt + '</div></div>';
   };
 
@@ -685,7 +1179,7 @@ function renderAreaMsgs() {
 
   const rendered = sortThreadGroups([...groups.entries()], echoSortMode).map(([key, rawItems]) => {
     const items = sortMsgItems(rawItems, echoSortMode);
-    const unreadCnt = items.filter(it => isEchoMsgUnread(it.m, lr, fSet)).length;
+    const unreadCnt = items.filter(it => (currentArea && currentArea.is_virtual) ? isVirtualMsgUnread(it.m) : isEchoMsgUnread(it.m, lr, fSet)).length;
     if (onlyUnread && unreadCnt === 0) return '';
     if (items.length === 1) return fmtMsg(items[0].m, items[0].idx, false);
     const isOpen = expandedEchoThreads.has(key);
@@ -696,10 +1190,15 @@ function renderAreaMsgs() {
     const allChecked = validIds.length > 0 && validIds.every(id => selectedEchoIds.has(id));
     const grpCb = (echoSelectMode && validIds.length > 0) ? '<input type="checkbox" ' + (allChecked ? 'checked' : '') + ' onclick="toggleEchoGroupSelect([' + validIds.join(',') + '], this.checked, event)" style="width:18px;height:18px;margin:0 8px 0 0;flex-shrink:0;" />' : '';
     const inner = onlyUnread ? items.filter(it => isEchoMsgUnread(it.m, lr, fSet)) : items;
-    return '<div style="border-bottom:1px solid var(--border);"><div class="msg-row ' + (unreadCnt ? 'msg-unread' : '') + '" onclick="toggleEchoThread(\'' + safeKey + '\')" style="background:rgba(255,255,255,0.03);">' +
+    const isSentVirt = Boolean(currentArea && currentArea.id === 'sent');
+    const nmInGrp = isSentVirt ? items.filter(it => it.m.mode === 'netmail' || String(it.m.area_name || '').toUpperCase() === 'NETMAIL' || Number(it.m.echoarea_id || 0) === 0 || Boolean(it.m.to_address)).length : 0;
+    const grpSubjStyle = nmInGrp > 0 ? ' style="color:#ff8fab;"' : '';
+    const grpMixTag = (nmInGrp > 0 && nmInGrp < items.length) ? ' <span style="color:var(--cyan);font-size:0.8em;">[E+N]</span>' : '';
+    const tMeta = getThreadOwnMeta(items);
+    return '<div style="border-bottom:1px solid var(--border);"><div class="msg-row ' + (unreadCnt ? 'msg-unread' : '') + '" onclick="toggleEchoThread(\'' + safeKey + '\')" style="' + tMeta.rowStyle + '">' +
       '<div style="display:flex;align-items:center;overflow:hidden;text-overflow:ellipsis;flex:1;">' + grpCb +
-        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj"><span style="color:var(--cyan);font-family:monospace;margin-right:6px;">' + (isOpen ? '▼' : '▶') + '</span>' + (unreadCnt ? '● ' : '') + esc(firstMsg.subject || '(без темы)') + ' <span class="badge ' + (unreadCnt ? '' : 'zero') + '">' + (unreadCnt ? (unreadCnt + ' / ') : '') + items.length + '</span></div>' +
-        '<div class="area-desc">' + esc(firstMsg.from_name) + ' ... ' + esc(lastMsg.from_name) + '</div></div>' +
+        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj"' + grpSubjStyle + '><span style="color:var(--cyan);font-family:monospace;margin-right:6px;">' + (isOpen ? '▼' : '▶') + '</span>' + (unreadCnt ? '● ' : '') + esc(firstMsg.subject || '(без темы)') + grpMixTag + ' <span class="badge ' + (unreadCnt ? '' : 'zero') + '">' + (unreadCnt ? (unreadCnt + ' / ') : '') + items.length + '</span></div>' +
+        '<div class="area-desc">' + tMeta.fmtAuthor(firstMsg) + ' ... ' + tMeta.fmtAuthor(lastMsg) + '</div></div>' +
       '</div><div class="area-desc" style="white-space:nowrap;">' + dt + '</div></div>' +
       (isOpen ? inner.map(it => fmtMsg(it.m, it.idx, true)).join('') : '') + '</div>';
   }).filter(Boolean);
@@ -747,36 +1246,60 @@ async function openMessage(idx, source) {
     (m.path ? '<div class="line-kludge ' + (showKludges ? '' : 'hidden') + '">@PATH: ' + esc(m.path) + '</div>' : '') +
     '</div>';
   if (!currentArea && m.id) markNetmailRead(m.id);
-  if (currentArea && !m.is_pending) {
+  if (currentArea && currentArea.is_virtual && m.id && !m.is_pending) {
+    if (m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL') {
+      markNetmailRead(m.id);
+    } else {
+      markCpMsgRead(m);
+      const realArea = areas.find(a =>
+        (m.echoarea_id && Number(a.id) === Number(m.echoarea_id)) ||
+        (m.area_name && String(a.name).toUpperCase() === String(m.area_name).toUpperCase())
+      );
+      if (realArea) {
+        const fSet = getEchoForcedUnreadSet(realArea.id);
+        if (fSet.has(Number(m.id))) {
+          fSet.delete(Number(m.id));
+          saveEchoForcedUnreadSet(realArea.id, fSet);
+        }
+      }
+    }
+  } else if (currentArea && !currentArea.is_virtual && !m.is_pending) {
     const fSet = getEchoForcedUnreadSet(currentArea.id);
     if (fSet.has(Number(m.id))) {
       fSet.delete(Number(m.id));
       saveEchoForcedUnreadSet(currentArea.id, fSet);
     }
-  }
-  if (currentArea && !m.is_pending && Number(m.id) > Number(currentArea.last_read_id || 0)) {
-    currentArea.last_read_id = m.id;
-    if (appIsOnline) api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: m.id }) }).catch(() => {});
+    const prevLr = Number(currentArea.last_read_id || 0);
+    if (Number(m.id) > prevLr) {
+      for (const other of (currentMsgs || [])) {
+        const oid = Number(other.id);
+        if (!other.is_pending && oid > prevLr && oid < Number(m.id) && !isOwnFtnMessage(other)) fSet.add(oid);
+      }
+      saveEchoForcedUnreadSet(currentArea.id, fSet);
+      currentArea.last_read_id = Number(m.id);
+      const aObj = areas.find(a => Number(a.id) === Number(currentArea.id));
+      if (aObj) {
+        aObj.last_read_id = currentArea.last_read_id;
+        aObj.unread_msgs = (currentMsgs || []).filter(x => isEchoMsgUnread(x, currentArea.last_read_id, fSet)).length;
+      }
+      if (appIsOnline) api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: m.id }) }).catch(() => {});
+    }
   }
 }
 
 function navMsg(d) { const n = currentMsgIdx + d; if (n >= 0 && n < currentMsgs.length) openMessage(n, currentArea ? 'echo' : 'netmail'); }
-function backFromRead() { if (currentArea && currentArea.id === 'sent') openSentArea(); else if (currentArea && currentArea.id === 'crosspost') openCrosspostArea(currentArea.cp_id); else if (currentArea) openArea(currentArea.id); else switchTab('netmail'); }
-
-function markCurrentUnread() {
-  const m = currentMsgs.at(currentMsgIdx);
-  if (!m) return;
-  if (currentArea && m.id && !m.is_pending) {
-    const fSet = getEchoForcedUnreadSet(currentArea.id);
-    fSet.add(Number(m.id));
-    saveEchoForcedUnreadSet(currentArea.id, fSet);
-  } else if (!currentArea && m.id) {
-    const s = getReadNetmailSet();
-    s.delete(Number(m.id));
-    localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify([...s].slice(-500)));
-    updateNetmailBadge();
+function backFromRead() {
+  if (currentArea) {
+    hideAllViews();
+    document.getElementById('areaMsgsView').classList.remove('hidden');
+    document.getElementById('currentAreaTitle').textContent = currentArea.name;
+    renderAreaMsgs();
+  } else {
+    hideAllViews();
+    if (document.getElementById('tabNetmail')) document.getElementById('tabNetmail').classList.add('active');
+    document.getElementById('netmailView').classList.remove('hidden');
+    renderNetmail();
   }
-  backFromRead();
 }
 
 function toggleKludges() {
@@ -787,15 +1310,68 @@ function toggleKludges() {
   if (btn) btn.classList.toggle('active', showKludges);
 }
 async function markAllAreaRead() {
-  if (!currentArea || !currentMsgs.length) return;
-  const maxId = currentMsgs.at(-1).id;
-  currentArea.last_read_id = maxId;
+  if (!currentArea) return;
+  const hasOpenThreads = echoThreadMode && expandedEchoThreads && expandedEchoThreads.size > 0;
+  const getThreadKey = m => String(m.subject || '(без темы)').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim().toLowerCase() || '(без темы)';
+  const targetMsgs = hasOpenThreads
+    ? (currentMsgs || []).filter(m => expandedEchoThreads.has(getThreadKey(m)))
+    : (currentMsgs || []);
+
+  if (currentArea.is_virtual || hasOpenThreads) {
+    const fSetCur = !currentArea.is_virtual ? getEchoForcedUnreadSet(currentArea.id) : null;
+    for (const m of targetMsgs) {
+      if (!m || m.is_pending) continue;
+      if (m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL') {
+        markNetmailRead(m.id);
+      } else if (currentArea.is_virtual) {
+        markCpMsgRead(m);
+        const rA = areas.find(a => Number(a.id) === Number(m.echoarea_id) || String(a.name).toUpperCase() === String(m.area_name || '').toUpperCase());
+        if (rA) {
+          const rf = getEchoForcedUnreadSet(rA.id);
+          if (rf.has(Number(m.id))) { rf.delete(Number(m.id)); saveEchoForcedUnreadSet(rA.id, rf); }
+        }
+      } else {
+        if (fSetCur && fSetCur.has(Number(m.id))) fSetCur.delete(Number(m.id));
+        if (Number(m.id) > Number(currentArea.last_read_id || 0)) {
+          // Остальные непрочитанные сообщения в других (закрытых) цепочках сохраняем непрочитанными
+          for (const other of (currentMsgs || [])) {
+            if (!other.is_pending && !expandedEchoThreads.has(getThreadKey(other)) && Number(other.id) > Number(currentArea.last_read_id || 0) && Number(other.id) < Number(m.id)) {
+              fSetCur.add(Number(other.id));
+            }
+          }
+          currentArea.last_read_id = Number(m.id);
+        }
+      }
+    }
+    if (!currentArea.is_virtual && fSetCur) {
+      saveEchoForcedUnreadSet(currentArea.id, fSetCur);
+      const aInList = areas.find(a => Number(a.id) === Number(currentArea.id));
+      if (aInList) aInList.last_read_id = currentArea.last_read_id;
+      try { localStorage.setItem('gw_areas_cache_' + (currentUser ? currentUser.id : 0), JSON.stringify(areas)); } catch (e) {}
+      if (appIsOnline && Number(currentArea.last_read_id) > 0) {
+        api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: currentArea.last_read_id }) }).catch(() => {});
+      }
+    }
+    updateNetmailBadge();
+    renderAreaMsgs();
+    showToast(hasOpenThreads ? 'Открытая цепочка отмечена прочитанной' : 'Все сообщения в папке отмечены прочитанными');
+    return;
+  }
+
   saveEchoForcedUnreadSet(currentArea.id, new Set());
+  const validIds = targetMsgs.filter(m => !m.is_pending && Number(m.id) > 0).map(m => Number(m.id));
+  const maxId = validIds.length ? Math.max(...validIds, Number(currentArea.last_read_id || 0)) : Number(currentArea.last_read_id || 0);
+  currentArea.last_read_id = maxId;
+  currentArea.unread_msgs = 0;
+  const aInList = areas.find(a => Number(a.id) === Number(currentArea.id));
+  if (aInList) { aInList.last_read_id = maxId; aInList.unread_msgs = 0; } areaBaseUnread.set(Number(currentArea.id), 0);
+  try { localStorage.setItem('gw_areas_cache_' + (currentUser ? currentUser.id : 0), JSON.stringify(areas)); } catch (e) {}
   renderAreaMsgs();
-  if (appIsOnline) await api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: maxId }) });
+  if (appIsOnline && maxId > 0) {
+    api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: maxId }) }).catch(() => {});
+  }
+  showToast('Все сообщения в эхе отмечены прочитанными');
 }
-
-
 
 function getMsgTemplate() {
   const def = {
@@ -924,7 +1500,7 @@ async function saveCurrentDraft(silent) {
 
 function getSentLsKey() { return 'gw_sent_' + (currentUser ? currentUser.id : 0); }
 function getAllSentSafe() {
-  try { return JSON.parse(localStorage.getItem(getSentLsKey()) || '[]').filter(x => x.mode !== 'netmail'); } catch (e) { return []; }
+  try { return JSON.parse(localStorage.getItem(getSentLsKey()) || '[]'); } catch (e) { return []; }
 }
 function saveSentMessageLocal(item) {
   try {
@@ -938,8 +1514,19 @@ async function fetchAndCacheSent() {
   try {
     const fresh = await api('/api/sent');
     const localPending = getAllSentSafe().filter(x => !x.id);
-    const seen = new Set(fresh.map(x => String(x.msgid || x.id)));
-    const merged = [...localPending.filter(x => !x.msgid || !seen.has(String(x.msgid))), ...fresh];
+    const seenMsgids = new Set(fresh.map(x => String(x.msgid || '').trim()).filter(Boolean));
+    const isMatchedInFresh = loc => {
+      const locMid = String(loc.msgid || '').trim();
+      if (locMid && seenMsgids.has(locMid)) return true;
+      if (locMid && fresh.some(f => String(f.message || '').includes(locMid))) return true;
+      return fresh.some(f =>
+        String(f.mode || '') === String(loc.mode || '') &&
+        String(f.subject || '').trim() === String(loc.subject || '').trim() &&
+        String(f.to_name || '').trim().toLowerCase() === String(loc.to_name || '').trim().toLowerCase() &&
+        Math.abs(Number(f.date || 0) - Number(loc.date || 0)) < 180000
+      );
+    };
+    const merged = [...localPending.filter(x => !isMatchedInFresh(x)), ...fresh];
     localStorage.setItem(getSentLsKey(), JSON.stringify(merged.slice(0, 300)));
     return merged;
   } catch (e) { return getAllSentSafe(); }
@@ -949,6 +1536,99 @@ async function fetchAndCacheSent() {
 function normalizeFtnAddr(a) {
   return String(a || '').trim().toLowerCase().replace(/@.*$/, '').replace(/\.0$/, '');
 }
+
+function getEchoCustomNamesMap() {
+  try {
+    return JSON.parse(localStorage.getItem('gw_echo_names_' + (currentUser ? currentUser.id : 0)) || '{}') || {};
+  } catch (e) { return {}; }
+}
+function saveEchoCustomNamesMap(mapObj) {
+  localStorage.setItem('gw_echo_names_' + (currentUser ? currentUser.id : 0), JSON.stringify(mapObj || {}));
+}
+
+
+function applyServerProfileSettings(u) {
+  if (!u || !u.settings_json || typeof u.settings_json !== 'object') return;
+  const s = u.settings_json;
+  const uid = u.id || 0;
+  if (typeof s.aliases === 'string') localStorage.setItem('gw_aliases_' + uid, s.aliases);
+  if (s.msg_tpl && typeof s.msg_tpl === 'object') localStorage.setItem('gw_msg_tpl_' + uid, JSON.stringify(s.msg_tpl));
+  if (Array.isArray(s.cp_folders) && s.cp_folders.length) localStorage.setItem('gw_cp_folders_' + uid, JSON.stringify(s.cp_folders));
+  if (s.echo_names && typeof s.echo_names === 'object') localStorage.setItem('gw_echo_names_' + uid, JSON.stringify(s.echo_names));
+}
+
+
+function renderCpFoldersIntoDom(folders) {
+  const box = document.getElementById('cpFoldersContainer');
+  if (!box) return;
+  const arr = Array.isArray(folders) ? folders : [];
+  if (!arr.length) { box.innerHTML = ''; return; }
+  box.innerHTML = arr.map((f, idx) => {
+    const fid = esc(f.id || ('cp_' + idx));
+    const fname = esc(f.name || 'ПАПКА');
+    const flogic = f.logic === 'AND' ? 'AND' : 'OR';
+    const rulesHtml = (Array.isArray(f.rules) ? f.rules : []).map(r =>
+      '<div class="cp-rule-row" style="display:flex;gap:4px;margin-bottom:4px;align-items:center;">' +
+        '<select class="cp-f" style="width:auto;margin:0;padding:4px;">' +
+          ['TO', 'FROM', 'SUBJ', 'BODY', 'AREA'].map(opt => '<option value="' + opt + '"' + (r.field === opt ? ' selected' : '') + '>' + opt + '</option>').join('') +
+        '</select>' +
+        '<select class="cp-o" style="width:auto;margin:0;padding:4px;">' +
+          [['equal_ci','='],['contains_ci','содержит'],['starts_ci','начинается'],['not_contains_ci','не содержит']].map(([ov, ol]) => '<option value="' + ov + '"' + (r.op === ov ? ' selected' : '') + '>' + ol + '</option>').join('') +
+        '</select>' +
+        '<input class="cp-v" value="' + esc(r.val || '') + '" style="flex:1;margin:0;padding:4px 6px;" />' +
+        '<button type="button" onclick="this.parentElement.remove()" style="padding:3px 8px;margin:0;">✕</button>' +
+      '</div>'
+    ).join('');
+    return '<div class="cp-folder-card card" data-id="' + fid + '" style="margin-bottom:8px;padding:8px;border:1px solid var(--border);background:rgba(0,0,0,0.2);">' +
+      '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">' +
+        '<input class="cp-name" value="' + fname + '" placeholder="Название папки" style="flex:1;margin:0;padding:4px 8px;font-weight:bold;color:var(--cyan);" />' +
+        '<select class="cp-logic" style="width:auto;margin:0;padding:4px;">' +
+          '<option value="OR"' + (flogic === 'OR' ? ' selected' : '') + '>ИЛИ (OR)</option>' +
+          '<option value="AND"' + (flogic === 'AND' ? ' selected' : '') + '>И (AND)</option>' +
+        '</select>' +
+        '<button type="button" onclick="this.closest(\'.cp-folder-card\').remove()" style="padding:4px 8px;margin:0;color:var(--red,#ff6b6b);">Удалить</button>' +
+      '</div>' +
+      '<div class="cp-rules-box">' + rulesHtml + '</div>' +
+      '<button type="button" onclick="addCpRuleRow(this.previousElementSibling)" style="margin-top:4px;padding:3px 8px;font-size:0.85em;">+ Условие</button>' +
+    '</div>';
+  }).join('');
+}
+function addCpRuleRow(box) {
+  if (!box) return;
+  const row = document.createElement('div');
+  row.className = 'cp-rule-row';
+  row.style.cssText = 'display:flex;gap:4px;margin-bottom:4px;align-items:center;';
+  row.innerHTML = '<select class="cp-f" style="width:auto;margin:0;padding:4px;"><option value="TO">TO</option><option value="FROM">FROM</option><option value="SUBJ">SUBJ</option><option value="BODY">BODY</option><option value="AREA">AREA</option></select>' +
+    '<select class="cp-o" style="width:auto;margin:0;padding:4px;"><option value="equal_ci">=</option><option value="contains_ci">содержит</option><option value="starts_ci">начинается</option><option value="not_contains_ci">не содержит</option></select>' +
+    '<input class="cp-v" placeholder="Значение (%ME%, %ADDR%...)" style="flex:1;margin:0;padding:4px 6px;" />' +
+    '<button type="button" onclick="this.parentElement.remove()" style="padding:3px 8px;margin:0;">✕</button>';
+  box.appendChild(row);
+}
+
+function collectCpFoldersFromDomSafe() {
+  const box = document.getElementById('cpFoldersContainer');
+  if (!box) return getCrosspostFolders();
+  const cards = [...box.querySelectorAll('.cp-folder-card')];
+  if (!cards.length) return getCrosspostFolders();
+  return cards.map((card, i) => {
+    const idAttr = card.getAttribute('data-id');
+    const nameEl = card.querySelector('.cp-name');
+    const logicEl = card.querySelector('.cp-logic');
+    const rules = [...card.querySelectorAll('.cp-rule-row')].map(r => {
+      const f = r.querySelector('.cp-f');
+      const o = r.querySelector('.cp-o');
+      const v = r.querySelector('.cp-v');
+      return { field: f ? f.value : 'TO', op: o ? o.value : 'equal_ci', val: v ? v.value.trim() : '' };
+    }).filter(r => r.val);
+    return {
+      id: idAttr || ('cp_' + Date.now() + '_' + i),
+      name: nameEl ? (nameEl.value.trim() || 'ПАПКА') : 'ПАПКА',
+      logic: logicEl ? (logicEl.value || 'OR') : 'OR',
+      rules
+    };
+  });
+}
+
 function getUserAliases() {
   try {
     const raw = localStorage.getItem('gw_aliases_' + (currentUser ? currentUser.id : 0)) || '';
@@ -978,7 +1658,10 @@ function getCrosspostFolders() {
   const listKey = 'gw_cp_folders_' + uid;
   try {
     const raw = JSON.parse(localStorage.getItem(listKey) || 'null');
-    if (Array.isArray(raw) && raw.length) return raw;
+    if (Array.isArray(raw) && raw.length) return raw.map(f => Object.assign({}, f, {
+      srcNetmail: f.id === "cp_default" ? true : f.srcNetmail,
+      rules: (f.rules || []).map(r => Object.assign({}, r, { field: r.field === "TO NAME" ? "TO" : (r.field === "FROM NAME" ? "FROM" : (r.field === "SUBJECT" ? "SUBJ" : r.field)) }))
+    }));
   } catch (e) {}
   // Миграция из одиночной настройки или создание папки [ МНЕ ] по умолчанию
   let single = null;
@@ -987,11 +1670,11 @@ function getCrosspostFolders() {
     id: 'cp_default',
     name: 'МНЕ',
     srcEcho: true,
-    srcNetmail: false,
+    srcNetmail: true,
     srcSent: false,
     srcDrafts: false,
     logic: 'OR',
-    rules: [{ field: 'TO NAME', op: 'equal_ci', val: '%ME%' }]
+    rules: [{ field: 'TO', op: 'equal_ci', val: '%ME%' }]
   }, single || {})];
   try { localStorage.setItem(listKey, JSON.stringify(initial)); } catch (e) {}
   return initial;
@@ -1028,16 +1711,18 @@ function matchCpRule(item, rule) {
   const needle = expandCpMacros(rawVal);
   if (!needle) return false;
   const f = rule.field;
-  let hay = f === 'TO NAME' ? String(item.to_name || '')
+  let hay = (f === 'TO' || f === 'TO NAME') ? String(item.to_name || '')
     : f === 'TO ADDR' ? extractMsgToAddr(item)
     : f === 'REPLY ADDR' ? extractMsgReplyAddr(item)
-    : f === 'FROM NAME' ? String(item.from_name || '')
-    : f === 'SUBJECT' ? String(item.subject || '')
+    : (f === 'FROM' || f === 'FROM NAME') ? String(item.from_name || '')
+    : (f === 'SUBJ' || f === 'SUBJECT') ? String(item.subject || '')
     : f === 'BODY' ? String(item.message || item.text || '')
     : f === 'AREA' ? String(item.area_name || '')
     : [item.area_name, item.from_name, item.to_name, item.subject, item.message || item.text].filter(Boolean).join('\n');
   if (rule.op === 'equal_cs') return hay.trim() === needle.trim();
   if (rule.op === 'equal_ci') return hay.trim().toLowerCase() === needle.trim().toLowerCase();
+  if (rule.op === 'starts_ci') return hay.trim().toLowerCase().startsWith(needle.trim().toLowerCase());
+  if (rule.op === 'not_contains_ci') return !hay.toLowerCase().includes(needle.toLowerCase());
   if (rule.op === 'contains_cs') return hay.includes(needle);
   return hay.toLowerCase().includes(needle.toLowerCase());
 }
@@ -1326,6 +2011,74 @@ function renderQuoteBlocks() {
 }
 
 
+
+function toggleFromMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('compFromMenu');
+  const toMenu = document.getElementById('compToMenu');
+  if (toMenu) toMenu.classList.add('hidden');
+  if (menu) menu.classList.toggle('hidden');
+}
+
+function toggleToMenu(e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('compToMenu');
+  const fromMenu = document.getElementById('compFromMenu');
+  if (fromMenu) fromMenu.classList.add('hidden');
+  if (!menu) return;
+  if (!menu.classList.contains('hidden')) {
+    menu.classList.add('hidden');
+    return;
+  }
+  const candidates = [];
+  const addCand = (name, addr) => {
+    const n = String(name || '').trim();
+    if (!n) return;
+    if (!candidates.some(x => x.name.toLowerCase() === n.toLowerCase() && x.addr === (addr || ''))) {
+      candidates.push({ name: n, addr: addr || '' });
+    }
+  };
+  if (composeMode !== 'netmail') addCand('All', '');
+  if (replyMsgObj) {
+    addCand(replyMsgObj.from_name, replyMsgObj.from_ftn_addr || replyMsgObj.from_address || '');
+    if (replyMsgObj.to_name && replyMsgObj.to_name.toLowerCase() !== 'all') {
+      addCand(replyMsgObj.to_name, replyMsgObj.to_address || '');
+    }
+  }
+  const pool = composeMode === 'netmail' ? (netmailMsgs || []) : (currentMsgs || []);
+  for (let i = pool.length - 1; i >= 0 && candidates.length < 15; i--) {
+    const it = pool[i];
+    if (!it) continue;
+    addCand(it.from_name, it.from_ftn_addr || it.from_address || '');
+    if (it.to_name && String(it.to_name).toLowerCase() !== 'all') {
+      addCand(it.to_name, it.to_address || '');
+    }
+  }
+  menu.innerHTML = candidates.map(c => {
+    const safeN = c.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const safeA = c.addr.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const label = c.addr ? (esc(c.name) + ' <span style="color:var(--muted);font-size:0.85em;">(' + esc(c.addr) + ')</span>') : esc(c.name);
+    return '<button type="button" class="compose-from-item" onclick="selectToRecipient(\'' + safeN + '\', \'' + safeA + '\')">' + label + '</button>';
+  }).join('') || '<div style="padding:6px 10px;color:var(--muted);">Список пуст</div>';
+  menu.classList.remove('hidden');
+}
+
+function selectToRecipient(name, addr) {
+  const toInp = document.getElementById('compToName');
+  const addrInp = document.getElementById('compToAddr');
+  const menu = document.getElementById('compToMenu');
+  if (toInp) toInp.value = name;
+  if (addr && addrInp && composeMode === 'netmail') addrInp.value = addr;
+  if (menu) menu.classList.add('hidden');
+}
+
+document.addEventListener('click', () => {
+  const fm = document.getElementById('compFromMenu');
+  const tm = document.getElementById('compToMenu');
+  if (fm) fm.classList.add('hidden');
+  if (tm) tm.classList.add('hidden');
+});
+
 function selectFromName(val) {
   const inp = document.getElementById('compFromName');
   const btn = document.getElementById('compFromBtn');
@@ -1341,18 +2094,30 @@ function selectFromName(val) {
 }
 
 function openComposer(mode, replyObj) {
+  if (mode === 'echo' && !replyObj && (!currentArea || currentArea.is_virtual || currentArea.is_drafts || !Number.isFinite(Number(currentArea.id)))) {
+    currentArea = null;
+    mode = 'netmail';
+  }
   composeMode = mode; replyMsgObj = replyObj || null; replyQuoteBlocks = []; replyQuoteHistory = []; activeReplyBlockIdx = -1; activeEditQuoteIdx = -1; activeDraftId = null; updateUndoQuoteBtn();
   hideAllViews(); document.getElementById('composeView').classList.remove('hidden');
   const isNet = mode === 'netmail';
   document.getElementById('composeNetmailFields').classList.toggle('hidden', !isNet);
   const fWrap = document.getElementById('composeFromWrap'), fMenu = document.getElementById('compFromMenu');
   const modList = (currentUser && currentUser.mod_areas) || [];
-  const isModHere = !isNet && !(currentUser && currentUser.is_demo) && currentArea && modList.includes(String(currentArea.name).toUpperCase());
+  const aName = (!isNet && currentArea) ? String(currentArea.name).toUpperCase() : '';
+  const customMap = getEchoCustomNamesMap();
+  const customNameHere = aName && customMap[aName] ? String(customMap[aName]).trim() : '';
+  const isModHere = Boolean(aName && !(currentUser && currentUser.is_demo) && modList.includes(aName));
+  const hasAltFrom = Boolean(isModHere || customNameHere);
   if (fWrap && fMenu) {
-    fWrap.classList.toggle('hidden', !isModHere);
-    if (isModHere) {
-      const aName = String(currentArea.name).toUpperCase();
-      const names = [currentUser.ftn_name, "Moderator " + aName, "CoModerator " + aName];
+    fWrap.classList.toggle('hidden', !hasAltFrom);
+    if (hasAltFrom) {
+      const names = [];
+      if (customNameHere) names.push(customNameHere);
+      if (currentUser && currentUser.ftn_name && !names.includes(currentUser.ftn_name)) names.push(currentUser.ftn_name);
+      if (isModHere) {
+        names.push("Moderator " + aName, "CoModerator " + aName);
+      }
       fMenu.innerHTML = names.map((n, idx) => '<button type="button" class="compose-from-item' + (idx === 0 ? ' active' : '') + '" data-val="' + esc(n) + '" onclick="selectFromName(\'' + esc(n).replace(/'/g, "\\'") + '\')">' + esc(n) + '</button>').join('');
       selectFromName(names[0]);
     } else {
@@ -1552,7 +2317,7 @@ async function submitMessage() {
     reply_msgid: replyMsgObj ? (replyMsgObj.msgid || '') : ''
   };
   if (!payload.text) return showToast('Введите текст сообщения', true);
-  if (payload.mode === 'echo') saveSentMessageLocal({ mode: 'echo', area_id: payload.area_id, area_name: payload.area_name, from_name: payload.from_name || (currentUser ? currentUser.ftn_name : ''), to_name: payload.to_name, to_address: '', from_ftn_addr: currentUser ? (currentUser.post_ftn_address || currentUser.ftn_address) : '', subject: payload.subject, message: payload.text });
+
   const postAddr = currentUser.post_ftn_address || currentUser.ftn_address;
   const mkLoc = msgid => ({
     local_id: 'loc_' + Date.now(), id: Date.now(), echoarea_id: payload.area_id,
@@ -1569,11 +2334,27 @@ async function submitMessage() {
   try {
     if (payload.mode === 'echo') {
       const r = await api('/api/areas/' + payload.area_id + '/messages', { method: 'POST', body: JSON.stringify(payload) });
-      await idbSavePending(mkLoc(r.msgid)); await idbDeleteDraft(activeDraftId); activeDraftId = null;
+      await idbSavePending(mkLoc(r.msgid));
+      startPendingTossWatcher();
+      setTimeout(checkPendingTossingStatus, 1500);
+      setTimeout(checkPendingTossingStatus, 3500);
+      setTimeout(checkPendingTossingStatus, 7000);
+      saveSentMessageLocal({ mode: 'echo', area_id: payload.area_id, area_name: payload.area_name, from_name: payload.from_name || (currentUser ? currentUser.ftn_name : ''), to_name: payload.to_name, to_address: '', from_ftn_addr: currentUser ? (currentUser.post_ftn_address || currentUser.ftn_address) : '', subject: payload.subject, message: payload.text, msgid: r.msgid || '' });
+      await idbDeleteDraft(activeDraftId); activeDraftId = null;
       openArea(payload.area_id);
-      setTimeout(() => { if (currentArea && Number(currentArea.id) === Number(payload.area_id)) openArea(payload.area_id); }, 4000);
     } else {
-      await api('/api/netmail', { method: 'POST', body: JSON.stringify(payload) }); await idbDeleteDraft(activeDraftId); activeDraftId = null;
+      const nmRes = await api('/api/netmail', { method: 'POST', body: JSON.stringify(payload) });
+      saveSentMessageLocal({
+        mode: 'netmail', area_id: 0, area_name: 'NETMAIL',
+        from_name: payload.from_name || (currentUser ? currentUser.ftn_name : ''),
+        to_name: payload.to_name, to_address: payload.to_address,
+        from_ftn_addr: currentUser ? (currentUser.post_ftn_address || currentUser.ftn_address) : '',
+        subject: payload.subject, message: payload.text,
+        msgid: (nmRes && nmRes.msgid) || ''
+      });
+      setTimeout(() => { if (typeof loadNetmail === 'function' && appIsOnline) loadNetmail().then(() => renderAreas()).catch(() => {}); }, 1500);
+      setTimeout(() => { if (typeof loadNetmail === 'function' && appIsOnline) loadNetmail().then(() => renderAreas()).catch(() => {}); }, 3500);
+      await idbDeleteDraft(activeDraftId); activeDraftId = null;
       switchTab('netmail');
     }
   } catch (e) {
@@ -1694,7 +2475,6 @@ function getReadNetmailSet() {
 function updateNetmailBadge(list) {
   const el = document.getElementById("nmUnreadCount");
   if (!el || !currentUser) return;
-  updateNetmailBadge(netmailMsgs);
   const readSet = getReadNetmailSet();
   const myAddrs = [currentUser.ftn_address, currentUser.post_ftn_address, currentUser.is_admin ? "2:50/701" : "", currentUser.is_admin ? "2:50/701.0" : ""].filter(Boolean);
   const cnt = (list || netmailMsgs || []).filter(m => myAddrs.includes(m.to_address) && !myAddrs.includes(m.from_address) && !readSet.has(Number(m.id))).length;
@@ -1721,59 +2501,17 @@ function markAllNetmailRead() {
   updateNetmailBadge(); renderNetmail();
 }
 function isIncomingNetmail(m) {
-  if (!currentUser) return false;
-  const myAddrs = [currentUser.ftn_address, currentUser.post_ftn_address, currentUser.is_admin ? "2:50/701" : "", currentUser.is_admin ? "2:50/701.0" : ""].map(x => String(x || "").trim()).filter(Boolean);
-  const toA = String(m.to_address || "").trim(), fromA = String(m.from_address || "").trim();
-  if (!myAddrs.includes(toA)) return false;
-  if (myAddrs.includes(fromA) && String(m.from_name || "").trim() === String(currentUser.ftn_name || "").trim()) return false;
-  return true;
+  if (!m || !currentUser) return false;
+  const norm = a => String(a || '').trim().toLowerCase().replace(/@.*$/, '').replace(/\.0$/, '');
+  const toAddr = norm(m.to_address || '');
+  const allMine = typeof getAllMyFtnAddrs === 'function' ? getAllMyFtnAddrs() : [currentUser.ftn_address, currentUser.post_ftn_address].map(norm).filter(Boolean);
+  const rawPrimary = [...allMine];
+  if (currentUser.is_admin) {
+    rawPrimary.forEach(a => { const base = String(a).replace(/\.\d+$/, ''); if (base && !rawPrimary.includes(base)) rawPrimary.push(base); });
+  }
+  return Boolean(toAddr && rawPrimary.includes(toAddr));
 }
 
-let expandedNmThreads = new Set(), nmSelectMode = false, selectedNmIds = new Set();
-
-function toggleNmSelectMode() {
-  nmSelectMode = !nmSelectMode;
-  selectedNmIds.clear();
-  const btn = document.getElementById('btnNmSelectMode');
-  if (btn) { btn.classList.toggle('active', nmSelectMode); btn.textContent = nmSelectMode ? 'Отмена' : 'Выбрать...'; }
-  updateNmActionBtn();
-  renderNetmail();
-}
-function updateNmActionBtn() {
-  const b = document.getElementById('btnNmMarkUnread');
-  if (!b) return;
-  b.classList.toggle('hidden', !nmSelectMode);
-  b.textContent = 'Пометить непрочитанным (' + selectedNmIds.size + ')';
-}
-function toggleNmItemSelect(id, checked, e) {
-  if (e) e.stopPropagation();
-  id = Number(id);
-  checked ? selectedNmIds.add(id) : selectedNmIds.delete(id);
-  updateNmActionBtn();
-}
-function toggleNmGroupSelect(ids, checked, e) {
-  if (e) e.stopPropagation();
-  ids.forEach(id => checked ? selectedNmIds.add(Number(id)) : selectedNmIds.delete(Number(id)));
-  updateNmActionBtn();
-  renderNetmail();
-}
-function markSelectedNmUnread() {
-  if (!selectedNmIds.size) return;
-  const s = getReadNetmailSet();
-  selectedNmIds.forEach(id => s.delete(Number(id)));
-  localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify([...s].slice(-500)));
-  selectedNmIds.clear();
-  nmSelectMode = false;
-  const btn = document.getElementById('btnNmSelectMode');
-  if (btn) { btn.classList.remove('active'); btn.textContent = 'Выбрать...'; }
-  updateNmActionBtn();
-  updateNetmailBadge();
-  renderNetmail();
-}
-function toggleNmThread(key) {
-  expandedNmThreads.has(key) ? expandedNmThreads.delete(key) : expandedNmThreads.add(key);
-  renderNetmail();
-}
 function renderNetmail() {
   const readSet = getReadNetmailSet();
   const onlyUnread = globalOnlyUnread;
@@ -1787,9 +2525,20 @@ function renderNetmail() {
     const dirTag = inc ? '<span style="color:var(--cyan);">[ВХ]</span> ' : '<span style="color:var(--gold);">[ИСХ]</span> ';
     const cb = nmSelectMode ? '<input type="checkbox" ' + (selectedNmIds.has(Number(m.id)) ? 'checked' : '') + ' onclick="toggleNmItemSelect(' + Number(m.id) + ', this.checked, event)" style="width:18px;height:18px;margin:0 8px 0 0;flex-shrink:0;" />' : '';
     const click = nmSelectMode ? 'toggleNmItemSelect(' + Number(m.id) + ', !selectedNmIds.has(' + Number(m.id) + ')); renderNetmail();' : "openMessage(" + idx + ", 'netmail')";
-    return '<div class="msg-row ' + (unread ? 'msg-unread' : '') + '" style="' + (indent ? 'padding-left:24px;border-left:2px solid var(--border);background:rgba(255,255,255,0.015);' : '') + '" onclick="' + click + '">' +
+    const nmKind = getOwnMessageKind(m);
+    const nmRowStyle = nmKind === 'self'
+      ? (indent ? 'padding-left:24px;border-left:3px solid #3cb371;background:rgba(46,139,87,0.18);' : 'border-left:3px solid #3cb371;background:rgba(46,139,87,0.16);')
+      : nmKind === 'robot'
+        ? (indent ? 'padding-left:24px;border-left:3px solid #236b43;background:rgba(22,74,48,0.26);' : 'border-left:3px solid #236b43;background:rgba(22,74,48,0.24);')
+        : (indent ? 'padding-left:24px;border-left:2px solid var(--border);background:rgba(255,255,255,0.015);' : '');
+    const nmAuthorHtml = nmKind === 'self'
+      ? '<span style="color:var(--green, #4caf50);">' + esc(m.from_name) + '</span>'
+      : nmKind === 'robot'
+        ? '<span style="color:#388e5a;">' + esc(m.from_name) + '</span>'
+        : esc(m.from_name);
+    return '<div class="msg-row ' + (unread ? 'msg-unread' : '') + '" style="' + nmRowStyle + '" onclick="' + click + '">' +
       '<div style="display:flex;align-items:center;overflow:hidden;text-overflow:ellipsis;flex:1;">' + cb +
-        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj">' + (unread ? '● ' : '') + dirTag + esc(m.subject || '(без темы)') + '</div><div class="area-desc">' + esc(m.from_name) + ' (' + esc(m.from_address) + ') → ' + esc(m.to_name) + ' (' + esc(m.to_address || '') + ')</div></div>' +
+        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj">' + (unread ? '● ' : '') + dirTag + esc(m.subject || '(без темы)') + '</div><div class="area-desc">' + nmAuthorHtml + ' (' + esc(m.from_address) + ') → ' + esc(m.to_name) + ' (' + esc(m.to_address || '') + ')</div></div>' +
       '</div><div class="area-desc" style="white-space:nowrap;">' + dt + '</div></div>';
   };
 
@@ -1814,10 +2563,11 @@ function renderNetmail() {
       const allChecked = grpIds.every(id => selectedNmIds.has(id));
       const grpCb = nmSelectMode ? '<input type="checkbox" ' + (allChecked ? 'checked' : '') + ' onclick="toggleNmGroupSelect([' + grpIds.join(',') + '], this.checked, event)" style="width:18px;height:18px;margin:0 8px 0 0;flex-shrink:0;" />' : '';
       const inner = onlyUnread ? sorted.filter(it => isIncomingNetmail(it.m) && !readSet.has(Number(it.m.id))) : sorted;
-      return '<div style="border-bottom:1px solid var(--border);"><div class="msg-row ' + (unreadCnt ? 'msg-unread' : '') + '" onclick="toggleNmThread(\'' + safeKey + '\')" style="background:rgba(255,255,255,0.03);">' +
+      const nmMeta = getThreadOwnMeta(sorted);
+      return '<div style="border-bottom:1px solid var(--border);"><div class="msg-row ' + (unreadCnt ? 'msg-unread' : '') + '" onclick="toggleNmThread(\'' + safeKey + '\')" style="' + nmMeta.rowStyle + '">' +
         '<div style="display:flex;align-items:center;overflow:hidden;text-overflow:ellipsis;flex:1;">' + grpCb +
           '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj"><span style="color:var(--cyan);font-family:monospace;margin-right:6px;">' + (isOpen ? '▼' : '▶') + '</span>' + (unreadCnt ? '● ' : '') + esc(sorted[0].m.subject || '(без темы)') + ' <span class="badge ' + (unreadCnt ? '' : 'zero') + '">' + (unreadCnt ? (unreadCnt + ' / ') : '') + sorted.length + '</span></div>' +
-          '<div class="area-desc">' + esc(lastMsg.from_name) + ' ↔ ' + esc(lastMsg.to_name) + '</div></div>' +
+          '<div class="area-desc">' + nmMeta.fmtAuthor(lastMsg) + ' ↔ ' + esc(lastMsg.to_name) + '</div></div>' +
         '</div><div class="area-desc" style="white-space:nowrap;">' + dt + '</div></div>' +
         (isOpen ? inner.map(it => fmtRow(it.m, it.idx, true)).join('') : '') + '</div>';
     }).filter(Boolean);
@@ -1836,19 +2586,19 @@ function renderNetmail() {
 
 async function loadNetmail() {
   if (Array.isArray(netmailMsgs) && netmailMsgs.length) {
-    try { updateNetmailBadge(netmailMsgs); setNmFilter("in"); } catch (e) {}
+    try { updateNetmailBadge(netmailMsgs); setNmFilter("all"); } catch (e) {}
   }
   try {
     const fresh = await api("/api/netmail");
     netmailMsgs = Array.isArray(fresh) ? fresh : [];
     try { idbPutAll("netmail", netmailMsgs); } catch (e) {}
     updateNetmailBadge(netmailMsgs);
-    setNmFilter("in");
+    setNmFilter("all");
   } catch (e) {
     if (!netmailMsgs.length) {
       netmailMsgs = await idbGetAll("netmail");
       updateNetmailBadge(netmailMsgs);
-      setNmFilter("in");
+      setNmFilter("all");
     }
   }
 }
@@ -2023,13 +2773,14 @@ document.addEventListener('keydown', e => {
     else if (e.code === 'KeyR') { e.preventDefault(); replyCurrent(); }
     else if (e.code === 'KeyK') { e.preventDefault(); toggleKludges(); }
     else if (e.key === 'Escape') { e.preventDefault(); backFromRead(); }
-  } else if (!document.getElementById('areaMsgsView').classList.contains('hidden')) {
+  } else if (!document.getElementById('netmailView').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); switchTab('areas'); } }
+  else if (!document.getElementById('areaMsgsView').classList.contains('hidden')) {
     if (e.key === 'Insert' || e.code === 'KeyW') { e.preventDefault(); openComposer('echo'); }
     else if (e.key === 'Escape') { e.preventDefault(); switchTab('areas'); }
   }
 });
 
-(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=2').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) enterApp(); })();
+(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796475016495').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
@@ -2063,94 +2814,28 @@ document.addEventListener('keydown', e => {
 })();
 
 let profSelectedMods = new Set();
-
-function renderAllCpFoldersEditor(folders) {
-  const box = document.getElementById('cpFoldersContainer');
-  if (!box) return;
-  const fields = ['TO NAME', 'TO ADDR', 'REPLY ADDR', 'FROM NAME', 'SUBJECT', 'BODY', 'AREA', 'ARTICLE'];
-  const ops = [
-    ['contains_ci', 'contains (case insensitive)'],
-    ['contains_cs', 'contains (case sensitive)'],
-    ['equal_ci', 'equal (case insensitive)'],
-    ['equal_cs', 'equal (case sensitive)']
-  ];
-  box.innerHTML = (folders || []).map((f, fIdx) => {
-    const rulesHtml = (f.rules || []).map(r =>
-      '<div class="cp-rule-row" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;background:rgba(0,0,0,0.28);padding:5px;border:1px solid var(--border);border-radius:4px;">' +
-        '<select class="cp-f" style="width:auto;margin:0;padding:3px 5px;">' + fields.map(fl => '<option value="' + fl + '"' + (r.field === fl ? ' selected' : '') + '>' + fl + '</option>').join('') + '</select>' +
-        '<select class="cp-o" style="width:auto;margin:0;padding:3px 5px;">' + ops.map(([v, l]) => '<option value="' + v + '"' + (r.op === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>' +
-        '<input class="cp-v" value="' + esc(r.val || '') + '" placeholder="Значение (%ME%, %ALIAS%)" style="flex:1;min-width:100px;margin:0;padding:3px 6px;" />' +
-        '<button type="button" onclick="this.parentElement.remove()" style="padding:2px 7px;color:var(--red);">✕</button>' +
-      '</div>'
-    ).join('');
-
-    return '<div class="cp-folder-card" data-cpid="' + esc(f.id || ('cp_' + fIdx)) + '" style="border:1px solid var(--border);border-radius:6px;padding:8px;margin-bottom:10px;background:rgba(255,255,255,0.02);">' +
-      '<div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">' +
-        '<span style="color:var(--cyan);font-weight:bold;">Папка:</span>' +
-        '<input class="cp-name" value="' + esc(f.name || '') + '" placeholder="Название (например, РАБОТА)" style="flex:1;margin:0;padding:4px 6px;" />' +
-        (fIdx > 0 ? '<button type="button" onclick="this.closest(\'.cp-folder-card\').remove()" style="padding:3px 8px;color:var(--red);" title="Удалить папку">✕</button>' : '') +
-      '</div>' +
-      '<div style="margin-bottom:6px;display:flex;gap:10px;flex-wrap:wrap;font-size:0.88em;">' +
-        '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="cp-src-echo" ' + (f.srcEcho !== false ? 'checked' : '') + ' style="width:auto;margin:0;" /> Эхи</label>' +
-        '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="cp-src-nm" ' + (f.srcNetmail ? 'checked' : '') + ' style="width:auto;margin:0;" /> Нетмейл</label>' +
-        '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="cp-src-sent" ' + (f.srcSent ? 'checked' : '') + ' style="width:auto;margin:0;" /> Отправленные</label>' +
-        '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" class="cp-src-drafts" ' + (f.srcDrafts ? 'checked' : '') + ' style="width:auto;margin:0;" /> Черновики</label>' +
-      '</div>' +
-      '<div style="margin-bottom:6px;display:flex;align-items:center;gap:6px;">' +
-        '<span style="color:var(--muted);font-size:0.9em;">Фильтр:</span>' +
-        '<select class="cp-logic" style="width:auto;margin:0;padding:3px 6px;"><option value="OR"' + (f.logic !== 'AND' ? ' selected' : '') + '>OR (любое)</option><option value="AND"' + (f.logic === 'AND' ? ' selected' : '') + '>AND (все)</option></select>' +
-        '<button type="button" onclick="addRuleToCpCard(this)" style="margin-left:auto;padding:3px 8px;">+ Условие</button>' +
-      '</div>' +
-      '<div class="cp-rules-wrap" style="display:flex;flex-direction:column;gap:5px;">' + rulesHtml + '</div>' +
-    '</div>';
-  }).join('');
-}
-
-function addRuleToCpCard(btn) {
-  const cur = collectAllCpFoldersFromUi();
-  const card = btn.closest('.cp-folder-card');
-  const id = card.getAttribute('data-cpid');
-  const target = cur.find(x => x.id === id);
-  if (target) target.rules.push({ field: 'ARTICLE', op: 'contains_ci', val: '' });
-  renderAllCpFoldersEditor(cur);
-}
-
-function addNewCrosspostFolder() {
-  const cur = collectAllCpFoldersFromUi();
-  cur.push({
-    id: 'cp_' + Date.now(),
-    name: 'НОВАЯ ПАПКА',
-    srcEcho: true,
-    srcNetmail: false,
-    srcSent: false,
-    srcDrafts: false,
-    logic: 'OR',
-    rules: [{ field: 'SUBJECT', op: 'contains_ci', val: '' }]
-  });
-  renderAllCpFoldersEditor(cur);
-}
-
-function collectAllCpFoldersFromUi() {
-  return [...document.querySelectorAll('#cpFoldersContainer .cp-folder-card')].map(card => ({
-    id: card.getAttribute('data-cpid') || ('cp_' + Date.now()),
-    name: (card.querySelector('.cp-name').value || '').trim() || 'ПАПКА',
-    srcEcho: Boolean(card.querySelector('.cp-src-echo').checked),
-    srcNetmail: Boolean(card.querySelector('.cp-src-nm').checked),
-    srcSent: Boolean(card.querySelector('.cp-src-sent').checked),
-    srcDrafts: Boolean(card.querySelector('.cp-src-drafts').checked),
-    logic: card.querySelector('.cp-logic').value || 'OR',
-    rules: [...card.querySelectorAll('.cp-rule-row')].map(r => ({
-      field: r.querySelector('.cp-f').value,
-      op: r.querySelector('.cp-o').value,
-      val: r.querySelector('.cp-v').value.trim()
-    })).filter(r => r.val)
-  }));
-}
+let profCustomNames = {};
 
 async function openProfile() {
-  ['profMainBody', 'profTplBody', 'profCrossBody'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.add('hidden'); });
-  ['profMainArrow', 'profTplArrow', 'profCrossArrow'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = '▶'; });
-  try { const me = await api("/api/me"); if (me.user) { currentUser = me.user; localStorage.setItem("gw_user", JSON.stringify(currentUser)); } } catch (e) {}
+  ['profMainBody', 'profTplBody', 'profCrossBody', 'profModBox', 'profCustomNamesBox'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.classList.add('hidden'); el.style.display = 'none'; }
+  });
+  ['profMainArrow', 'profTplArrow', 'profCrossArrow', 'profModArrow', 'profCustomNamesArrow'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = '▶';
+  });
+  if (appIsOnline) {
+    try {
+      const me = await api("/api/me");
+      if (me && me.user) {
+        currentUser = me.user;
+        localStorage.setItem("gw_user", JSON.stringify(currentUser));
+        applyServerProfileSettings(currentUser);
+      }
+    } catch (e) {}
+  }
+  if (!areas.length && appIsOnline) { try { areas = await api("/api/areas"); } catch (e) {} }
   document.getElementById("profName").value = currentUser.ftn_name || "";
   document.getElementById("profOrigin").value = currentUser.origin || "";
   if (document.getElementById("profAliases")) document.getElementById("profAliases").value = getUserAliases().join(", ");
@@ -2158,58 +2843,115 @@ async function openProfile() {
   if (document.getElementById("tplReplyGreet")) document.getElementById("tplReplyGreet").value = tpl.replyGreet;
   if (document.getElementById("tplNewGreet")) document.getElementById("tplNewGreet").value = tpl.newGreet;
   if (document.getElementById("tplSign")) document.getElementById("tplSign").value = tpl.sign;
-  renderAllCpFoldersEditor(getCrosspostFolders());
-  profSelectedMods = new Set((currentUser.mod_areas || []).map(x => String(x).toUpperCase()));
-  document.getElementById("profIsMod").checked = profSelectedMods.size > 0;
-  toggleProfModBox();
-  if (!areas.length) { try { areas = await api("/api/areas"); } catch (e) {} }
+  renderCpFoldersIntoDom(getCrosspostFolders());
+  const roNames = new Set((areas || []).filter(a => a.can_write === false).map(a => String(a.name).toUpperCase()));
+  profSelectedMods = new Set((currentUser.mod_areas || []).map(x => String(x).toUpperCase()).filter(x => !roNames.has(x)));
+  profCustomNames = Object.assign({}, getEchoCustomNamesMap());
   renderProfModAreas();
+  renderProfCustomNames();
 }
-function toggleProfModBox() {
-  const isDemo = Boolean(currentUser && currentUser.is_demo);
-  const modCb = document.getElementById("profIsMod");
-  if (modCb && modCb.parentElement) modCb.parentElement.classList.toggle("hidden", isDemo);
-  if (isDemo && modCb) modCb.checked = false;
-  const on = !isDemo && modCb.checked;
-  document.getElementById("profModBox").classList.toggle("hidden", !on);
-  if (!on) profSelectedMods.clear();
+
+function onToggleModAreaCb(up, cb) {
+  const actionTxt = cb.checked ? ('Назначить себя модератором в эхе ' + up + '?') : ('Снять права модератора в эхе ' + up + '?');
+  if (!confirm(actionTxt)) {
+    cb.checked = !cb.checked;
+    return;
+  }
+  if (cb.checked) profSelectedMods.add(up);
+  else profSelectedMods.delete(up);
 }
+
 function renderProfModAreas() {
   const box = document.getElementById("profModList");
-  const f = (document.getElementById("profModFilter").value || "").trim().toLowerCase();
-  const list = (areas || []).filter(a => !f || a.name.toLowerCase().includes(f) || (a.description || "").toLowerCase().includes(f));
+  if (!box) return;
+  const fEl = document.getElementById("profModFilter"); const f = fEl ? (fEl.value || "").trim().toLowerCase() : "";
+  const list = (areas || []).filter(a => a.can_write !== false && (!f || a.name.toLowerCase().includes(f) || (a.description || "").toLowerCase().includes(f)));
   box.innerHTML = list.map(a => {
     const up = String(a.name).toUpperCase();
+    const safeUp = up.replace(/'/g, "\\'");
     return "<label style=\"display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--border);cursor:pointer;margin:0;\">" +
-      "<input type=\"checkbox\" " + (profSelectedMods.has(up) ? "checked" : "") + " onchange=\"if(this.checked)profSelectedMods.add('" + esc(up) + "');else profSelectedMods.delete('" + esc(up) + "')\" style=\"width:16px;height:16px;margin:0;\" />" +
+      "<input type=\"checkbox\" " + (profSelectedMods.has(up) ? "checked" : "") + " onchange=\"onToggleModAreaCb('" + safeUp + "', this)\" style=\"width:16px;height:16px;margin:0;flex-shrink:0;\" />" +
       "<span><b>" + esc(up) + "</b> <span style=\"color:var(--muted);font-size:0.85em;\">" + esc(a.description || "") + "</span></span></label>";
   }).join("") || "<div style=\"padding:8px;color:var(--muted);\">Список эх пуст</div>";
 }
-async function saveProfile() {
-  if (document.getElementById("profAliases")) {
-    localStorage.setItem("gw_aliases_" + (currentUser ? currentUser.id : 0), document.getElementById("profAliases").value.trim());
+
+function onToggleCustomNameCb(up, cb) {
+  const actionTxt = cb.checked ? ('Включить кастомное имя для эхи ' + up + '?') : ('Удалить кастомное имя для эхи ' + up + '?');
+  if (!confirm(actionTxt)) {
+    cb.checked = !cb.checked;
+    return;
   }
-  localStorage.setItem('gw_msg_tpl_' + (currentUser ? currentUser.id : 0), JSON.stringify({
+  if (cb.checked) {
+    profCustomNames[up] = profCustomNames[up] || (currentUser ? currentUser.ftn_name : '');
+  } else {
+    delete profCustomNames[up];
+  }
+  renderProfCustomNames();
+}
+
+function renderProfCustomNames() {
+  const box = document.getElementById("profCustomNamesList");
+  if (!box) return;
+  const fEl = document.getElementById("profCustomNameFilter"); const f = fEl ? (fEl.value || "").trim().toLowerCase() : "";
+  const list = (areas || []).filter(a => !f || a.name.toLowerCase().includes(f) || (a.description || "").toLowerCase().includes(f));
+  box.innerHTML = list.map(a => {
+    const up = String(a.name).toUpperCase();
+    const safeUp = up.replace(/'/g, "\\'");
+    const active = Object.prototype.hasOwnProperty.call(profCustomNames, up);
+    const val = active ? profCustomNames[up] : '';
+    const inputHtml = active
+      ? "<div style=\"margin-top:5px;padding-left:24px;\"><input type=\"text\" value=\"" + esc(val) + "\" oninput=\"profCustomNames['" + safeUp + "']=this.value\" placeholder=\"Имя для эхи " + esc(up) + "\" style=\"width:100%;margin:0;padding:4px 8px;\" /></div>"
+      : "";
+    return "<div style=\"padding:6px 8px;border-bottom:1px solid var(--border);\">" +
+      "<label style=\"display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;\">" +
+        "<input type=\"checkbox\" " + (active ? "checked" : "") + " onchange=\"onToggleCustomNameCb('" + safeUp + "', this)\" style=\"width:16px;height:16px;margin:0;flex-shrink:0;\" />" +
+        "<span><b>" + esc(up) + "</b> <span style=\"color:var(--muted);font-size:0.85em;\">" + esc(a.description || "") + "</span></span>" +
+      "</label>" + inputHtml + "</div>";
+  }).join("") || "<div style=\"padding:8px;color:var(--muted);\">Список эх пуст</div>";
+}
+
+async function saveProfile() {
+  const uid = currentUser ? currentUser.id : 0;
+  const aliasesStr = document.getElementById("profAliases") ? document.getElementById("profAliases").value.trim() : getUserAliases().join(', ');
+  const msgTplObj = {
     replyGreet: document.getElementById("tplReplyGreet") ? document.getElementById("tplReplyGreet").value : '',
     newGreet: document.getElementById("tplNewGreet") ? document.getElementById("tplNewGreet").value : '',
     sign: document.getElementById("tplSign") ? document.getElementById("tplSign").value : '',
     tearline: document.getElementById("tplTearline") ? document.getElementById("tplTearline").value.trim() : 'GoldWeb/jNode'
-  }));
-  saveCrosspostFolders(collectAllCpFoldersFromUi());
+  };
+  const cpFoldersArr = collectCpFoldersFromDomSafe();
+  const roNamesSave = new Set((areas || []).filter(a => a.can_write === false).map(a => String(a.name).toUpperCase()));
+  const mod_areas = [...profSelectedMods].filter(x => !roNamesSave.has(x));
+
+  localStorage.setItem("gw_aliases_" + uid, aliasesStr);
+  localStorage.setItem('gw_msg_tpl_' + uid, JSON.stringify(msgTplObj));
+  saveCrosspostFolders(cpFoldersArr);
+  saveEchoCustomNamesMap(profCustomNames);
+
   try {
-    const mod_areas = document.getElementById("profIsMod").checked ? [...profSelectedMods] : [];
-    const r = await api("/api/me/profile", { method: "POST", body: JSON.stringify({ ftn_name: document.getElementById("profName").value, origin: document.getElementById("profOrigin").value, mod_areas }) });
-    if (r.user) { currentUser = r.user; localStorage.setItem("gw_user", JSON.stringify(currentUser)); }
+    const settings_json = {
+      aliases: aliasesStr,
+      msg_tpl: msgTplObj,
+      cp_folders: cpFoldersArr,
+      echo_names: profCustomNames
+    };
+    const r = await api("/api/me/profile", {
+      method: "POST",
+      body: JSON.stringify({
+        ftn_name: document.getElementById("profName").value,
+        origin: document.getElementById("profOrigin").value,
+        mod_areas,
+        settings_json
+      })
+    });
+    if (r.user) {
+      currentUser = r.user;
+      localStorage.setItem("gw_user", JSON.stringify(currentUser));
+      applyServerProfileSettings(currentUser);
+    }
     const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (" → " + currentUser.post_ftn_address) : "";
     document.getElementById("userAddr").textContent = currentUser.ftn_address + postInfo;
-    localStorage.setItem('gw_msg_tpl_' + (currentUser ? currentUser.id : 0), JSON.stringify({
-      replyGreet: document.getElementById("tplReplyGreet") ? document.getElementById("tplReplyGreet").value : '',
-      newGreet: document.getElementById("tplNewGreet") ? document.getElementById("tplNewGreet").value : '',
-      sign: document.getElementById("tplSign") ? document.getElementById("tplSign").value : '',
-      tearline: document.getElementById("tplTearline") ? document.getElementById("tplTearline").value.trim() : 'GoldWeb/jNode'
-    }));
-    if (document.getElementById("profAliases")) localStorage.setItem("gw_aliases_" + (currentUser ? currentUser.id : 0), document.getElementById("profAliases").value.trim());
-    saveCrosspostFolders(collectAllCpFoldersFromUi());
-    showToast("Профиль и папки сохранены");
+    renderAreas();
+    showToast("Профиль, папки и настройки сохранены в базе");
   } catch (e) { showToast(e.message, true); }
 }
