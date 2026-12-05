@@ -42,7 +42,7 @@ function showToast(msg, isError) {
     document.body.appendChild(el);
   }
   el.style.background = isError ? 'var(--red, #d9534f)' : 'var(--header, #1c2b54)';
-  el.style.color = isError ? '#fff' : 'var(--cyan, #5ce1e6)';
+  el.style.color = isError ? '#0a1124' : 'var(--cyan, #5ce1e6)';
   el.style.border = '1px solid ' + (isError ? '#ff8a8a' : 'var(--cyan, #5ce1e6)');
   const cleanMsg = String(msg || '').split(location.origin).join('').split(location.hostname).join('').trim();
   el.textContent = cleanMsg;
@@ -94,6 +94,27 @@ function ensureHeaderAndMenuControls() {
     const obEl = document.getElementById('btnMenuOutboxFolder') || ref;
     obEl && obEl.nextSibling ? sm.insertBefore(fb, obEl.nextSibling) : sm.appendChild(fb);
   }
+  const afInp = document.getElementById('areaFilter');
+  if (afInp && !document.getElementById('btnDesktopMsgSearch')) {
+    const w = document.createElement('div'); w.className = 'area-filter-bar'; w.style.cssText = 'display:flex;gap:6px;margin-bottom:8px;align-items:center;';
+    afInp.parentNode.insertBefore(w, afInp); w.appendChild(afInp); afInp.style.marginBottom = '0';
+    const b = Object.assign(document.createElement('button'), { id: 'btnDesktopMsgSearch', type: 'button', textContent: '🔍 Поиск', onclick: openSearchView });
+    b.style.cssText = 'margin:0;white-space:nowrap;flex-shrink:0;'; w.appendChild(b);
+  }
+  if (sm && !document.getElementById('btnMenuScoring')) { const scb = Object.assign(document.createElement('button'), { id: 'btnMenuScoring', type: 'button', textContent: 'Скоринг / Твит', onclick: () => { closeSettingsMenu(); switchTab('scoring'); } }); sm.insertBefore(scb, document.getElementById('btnMenuFilters') || sm.firstChild); }
+  if (sm && !document.getElementById('btnMenuStarredFolder')) {
+    const stb = Object.assign(document.createElement('button'), {
+      id: 'btnMenuStarredFolder', type: 'button', textContent: 'Избранное',
+      onclick: () => {
+        localStorage.setItem('gw_show_starred_folder', localStorage.getItem('gw_show_starred_folder') === '1' ? '0' : '1');
+        syncSettingsMenuState(); renderAreas();
+      }
+    });
+    const refF = document.getElementById('btnMenuFilters') || sm.firstChild;
+    refF && refF.nextSibling ? sm.insertBefore(stb, refF.nextSibling) : sm.appendChild(stb);
+  }
+  const bst = document.getElementById('btnMenuStarredFolder');
+  if (bst) bst.classList.toggle('active', localStorage.getItem('gw_show_starred_folder') === '1');
   const bo = document.getElementById('btnMenuOutboxFolder'); if (bo) { bo.textContent = 'Очередь'; bo.classList.toggle('active', localStorage.getItem('gw_show_outbox_folder') === '1'); }
   const bf = document.getElementById('btnMenuFilters'); if (bf) bf.classList.toggle('active', localStorage.getItem('gw_show_filters') === '1');
 }
@@ -134,7 +155,7 @@ function toggleGlobalOnlyUnread() {
   localStorage.setItem('gw_only_unread', globalOnlyUnread ? '1' : '0');
   syncSettingsMenuState();
   renderAreas();
-  if (currentArea) renderAreaMsgs();
+  if (currentArea && currentArea.id === 'starred') openStarredArea(); else if (currentArea) renderAreaMsgs();
   if (Array.isArray(netmailMsgs)) renderNetmail();
 }
 
@@ -171,7 +192,7 @@ async function markCurrentSectionRead() {
 
 function toggleSettingsMenu(e) {
   if (e) e.stopPropagation();
-  const subViews = ["aboutView", "helpView", "profileView", "areafixView", "outboxView", "usersView"];
+  const subViews = ["aboutView", "helpView", "faqView", "searchView", "scoringView", "profileView", "areafixView", "outboxView", "usersView"];
   const activeSub = subViews.find(id => { const el = document.getElementById(id); return el && !el.classList.contains("hidden"); });
   if (activeSub) {
     closeSettingsMenu();
@@ -371,8 +392,14 @@ function normMsgTs(m) {
 function getEchoForcedUnreadSet(areaId) {
   try { return new Set(JSON.parse(localStorage.getItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId) || '[]').map(Number)); } catch (e) { return new Set(); }
 }
-function saveEchoForcedUnreadSet(areaId, setObj) {
-  localStorage.setItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId, JSON.stringify([...setObj].slice(-500)));
+function saveEchoForcedUnreadSet(areaId, setObj, skipSync) {
+  const arr = [...setObj].map(Number).filter(n => n > 0).slice(-500);
+  localStorage.setItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId, JSON.stringify(arr));
+  const aObj = (areas || []).find(a => Number(a.id) === Number(areaId));
+  const lr = aObj ? Number(aObj.last_read_id || 0) : (currentArea && Number(currentArea.id) === Number(areaId) ? Number(currentArea.last_read_id || 0) : 0);
+  if (!skipSync && appIsOnline && token && Number(areaId) > 0) {
+    api('/api/areas/' + areaId + '/read', { method: 'POST', body: JSON.stringify({ last_id: lr, unread_ids: arr }) }).catch(() => {});
+  }
 }
 
 function getOwnMessageKind(m) {
@@ -413,11 +440,7 @@ function getOwnMessageKind(m) {
 function getThreadOwnMeta(items) {
   const kinds = items.map(it => getOwnMessageKind(it.m));
   const kind = kinds.includes('self') ? 'self' : (kinds.includes('robot') ? 'robot' : '');
-  const rowStyle = kind === 'self'
-    ? 'background:rgba(46,139,87,0.16);border-left:3px solid #3cb371;'
-    : kind === 'robot'
-      ? 'background:rgba(22,74,48,0.24);border-left:3px solid #236b43;'
-      : 'background:rgba(255,255,255,0.03);';
+  const rowStyle = getOwnRowCss(kind) || 'background:rgba(255,255,255,0.03);';
   const fmtAuthor = m => {
     const k = getOwnMessageKind(m);
     if (k === 'self') return '<span style="color:var(--green, #4caf50);">' + esc(m.from_name) + '</span>';
@@ -466,6 +489,7 @@ function sortMsgItems(items, mode) {
   const arr = items.slice();
   const dir = (globalSortDir === 'asc') ? 1 : -1;
   const isVirt = Boolean(currentArea && currentArea.is_virtual);
+  if (mode === 'stars') return arr.sort((a, b) => ((getMsgStars(b.m) - getMsgStars(a.m)) * (-dir)) || ((normMsgTs(a.m) - normMsgTs(b.m)) * dir));
   if (mode === 'subj') {
     return arr.sort((a, b) => {
       const sa = String(a.m.subject || '').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim();
@@ -484,6 +508,7 @@ function sortThreadGroups(entries, mode) {
   const isVirt = Boolean(currentArea && currentArea.is_virtual);
   return entries.sort((a, b) => {
     const itemsA = a[1], itemsB = b[1];
+    if (mode === 'stars') { const sA = Math.max(...itemsA.map(x => getMsgStars(x.m))), sB = Math.max(...itemsB.map(x => getMsgStars(x.m))); return ((sB - sA) * (-dir)) || ((normMsgTs(itemsA[0].m) - normMsgTs(itemsB[0].m)) * dir); }
     if (mode === 'subj') return a[0].localeCompare(b[0], 'ru') * dir;
     if (mode === 'id' && !isVirt) {
       const vA = dir === 1 ? Math.min(...itemsA.map(x => Number(x.m.id || 0))) : Math.max(...itemsA.map(x => Number(x.m.id || 0)));
@@ -580,13 +605,40 @@ let token = localStorage.getItem('gw_token') || '';
 let currentUser = JSON.parse(localStorage.getItem('gw_user') || 'null');
 let areas = [], currentArea = null, currentMsgs = [], currentMsgIdx = -1;
 const areaBaseUnread = new Map();
+let areaBaseLoadedUid = null;
+function loadBaseUnreadFromStorage() {
+  const uid = currentUser ? currentUser.id : null;
+  if (!uid || areaBaseLoadedUid === uid) return;
+  areaBaseLoadedUid = uid;
+  areaBaseUnread.clear();
+  try {
+    const saved = JSON.parse(localStorage.getItem("gw_base_unread_" + uid) || "{}");
+    Object.entries(saved).forEach(([k, v]) => areaBaseUnread.set(Number(k), Math.max(0, Number(v) || 0)));
+  } catch (e) {}
+}
+function saveBaseUnreadToStorage() {
+  const uid = currentUser ? currentUser.id : null;
+  if (!uid) return;
+  try {
+    const obj = {};
+    areaBaseUnread.forEach((v, k) => { obj[k] = v; });
+    localStorage.setItem("gw_base_unread_" + uid, JSON.stringify(obj));
+  } catch (e) {}
+}
 function syncBaseUnread(list) {
+  loadBaseUnreadFromStorage();
+  let changed = false;
   (list || []).forEach(a => {
     const id = Number(a.id), u = Math.max(0, Number(a.unread_msgs || 0));
-    if (!areaBaseUnread.has(id) || u <= areaBaseUnread.get(id)) areaBaseUnread.set(id, u);
+    if (!areaBaseUnread.has(id) || u < areaBaseUnread.get(id)) {
+      areaBaseUnread.set(id, u);
+      changed = true;
+    }
   });
+  if (changed) saveBaseUnreadToStorage();
 }
 function getDeltaTag(a) {
+  loadBaseUnreadFromStorage();
   const u = Math.max(0, Number((a && a.unread_msgs) || 0));
   const d = u ? Math.max(0, u - (areaBaseUnread.has(Number(a.id)) ? areaBaseUnread.get(Number(a.id)) : u)) : 0;
   return d > 0 ? ' <span style="color:#ff0000;font-weight:normal;">(+' + d + ')</span>' : '';
@@ -681,8 +733,8 @@ async function backgroundPoll() {
       areas = freshAreas.map(a => {
         const prev = prevMap.get(Number(a.id));
         const lr = Math.max(Number(a.last_read_id || 0), prev ? Number(prev.last_read_id || 0) : 0);
-        const forcedCnt = getEchoForcedUnreadSet(a.id).size;
-        const unread = Math.max(0, Number(a.unread_msgs || 0)) + forcedCnt;
+        if (Array.isArray(a.unread_ids)) saveEchoForcedUnreadSet(a.id, new Set(a.unread_ids), true);
+        const unread = Math.max(0, Number(a.unread_msgs || 0));
         if (!prev || Number(prev.unread_msgs || 0) !== unread || Number(prev.total_msgs || 0) !== Number(a.total_msgs || 0) || Number(prev.max_id || 0) !== Number(a.max_id || 0)) {
           areasChanged = true;
         }
@@ -703,8 +755,9 @@ async function backgroundPoll() {
           if (!document.getElementById("areaMsgsView").classList.contains("hidden")) document.getElementById("currentAreaTitle").innerHTML = esc(currentArea.name) + getDeltaTag(currentArea);
         }
       }
-      if (areasChanged && !document.getElementById("areasView").classList.contains("hidden")) {
-        renderAreas();
+      if (areasChanged) {
+        if (!document.getElementById("areasView").classList.contains("hidden")) renderAreas();
+        if (!document.getElementById("areaMsgsView").classList.contains("hidden") && currentArea && !currentArea.is_virtual && !echoSelectMode) renderAreaMsgs();
       }
     }
 
@@ -816,16 +869,16 @@ async function enterApp() {
   }
   await updateOfflineCacheBadge("all");
   if (appIsOnline) { fetchAndCacheSent().then(() => renderAreas()).catch(() => {}); api("/api/netmail").then(l => { netmailMsgs = l; updateNetmailBadge(l); renderAreas(); }).catch(() => {}); }
-  switchTab('areas');
+  if (!(await restoreNavState())) switchTab('areas');
 }
 
 function hideAllViews() {
   try { scrollToAppTop(); } catch (e) {}
-  ['areasView', 'areaMsgsView', 'readView', 'composeView', 'netmailView', 'areafixView', 'outboxView', 'usersView', 'profileView', 'aboutView', 'helpView'].forEach(id => {
+  ['areasView', 'areaMsgsView', 'readView', 'composeView', 'netmailView', 'areafixView', 'outboxView', 'usersView', 'profileView', 'aboutView', 'helpView', 'faqView', 'searchView', 'scoringView'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });
-  ['tabAreas', 'tabNetmail', 'tabAreafix', 'tabOutbox', 'tabUsers', 'tabAbout', 'tabHelp'].forEach(id => {
+  ['tabAreas', 'tabNetmail', 'tabAreafix', 'tabOutbox', 'tabUsers', 'tabAbout', 'tabHelp', 'tabFaq'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.remove('active');
   });
@@ -917,6 +970,20 @@ function openHelp() {
 
 async function reloadAppPage(hardReset) {
   if (hardReset) {
+    if (!navigator.onLine || !appIsOnline) {
+      showToast("Нет сети — полное обновление в офлайне отменено", true);
+      return;
+    }
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 2500);
+      const probe = await fetch("/api/me?ping=" + Date.now(), { cache: "no-store", signal: ctrl.signal });
+      clearTimeout(tm);
+      if (!probe || probe.status <= 0) throw new Error("offline");
+    } catch (e) {
+      showToast("Сервер недоступен — полное обновление отменено", true);
+      return;
+    }
     try {
       if ('caches' in window) {
         const keys = await caches.keys();
@@ -990,11 +1057,15 @@ async function switchTab(tab) {
     activeDraftId = null;
   }
   hideAllViews();
+  saveNavState({ view: tab });
   if (tab === 'areas') { updateOfflineCacheBadge('all'); if (document.getElementById('tabAreas')) document.getElementById('tabAreas').classList.add('active'); document.getElementById('areasView').classList.remove('hidden'); await loadAreas(); }
   else if (tab === 'netmail') { updateOfflineCacheBadge('netmail'); if (document.getElementById('tabNetmail')) document.getElementById('tabNetmail').classList.add('active'); document.getElementById('netmailView').classList.remove('hidden'); await loadNetmail(); setNmFilter('in'); }
   else if (tab === 'areafix') { updateOfflineCacheBadge('all'); document.getElementById('tabAreafix').classList.add('active'); document.getElementById('areafixView').classList.remove('hidden'); await loadAreafix(); }
   else if (tab === 'outbox') { updateOfflineCacheBadge('all'); document.getElementById('tabOutbox').classList.add('active'); document.getElementById('outboxView').classList.remove('hidden'); await renderOutbox(); }
   else if (tab === 'profile') { updateOfflineCacheBadge('all'); document.getElementById('profileView').classList.remove('hidden'); await openProfile(); }
+  else if (tab === 'scoring') { document.getElementById('scoringView').classList.remove('hidden'); openScoringView(); }
+  else if (tab === 'faq') { updateOfflineCacheBadge('all'); if (document.getElementById('tabFaq')) document.getElementById('tabFaq').classList.add('active'); document.getElementById('faqView').classList.remove('hidden'); openFaq(); }
+  else if (tab === 'search') { document.getElementById('searchView').classList.remove('hidden'); }
   else if (tab === 'help') { updateOfflineCacheBadge('all'); if (document.getElementById('tabHelp')) document.getElementById('tabHelp').classList.add('active'); document.getElementById('helpView').classList.remove('hidden'); openHelp(); }
   else if (tab === 'about') { updateOfflineCacheBadge('all'); if (document.getElementById('tabAbout')) document.getElementById('tabAbout').classList.add('active'); document.getElementById('aboutView').classList.remove('hidden'); openAbout(); }
   else if (tab === 'users') { updateOfflineCacheBadge('all'); document.getElementById('tabUsers').classList.add('active'); document.getElementById('usersView').classList.remove('hidden'); await loadUsers(); }
@@ -1014,7 +1085,7 @@ async function loadAreas() {
 
   try {
     const freshAreas = await api("/api/areas");
-    areas = freshAreas.map(a => Object.assign({}, a, { can_write: a.can_write !== false })); syncBaseUnread(areas);
+    areas = freshAreas.map(a => { if (Array.isArray(a.unread_ids)) saveEchoForcedUnreadSet(a.id, new Set(a.unread_ids), true); return Object.assign({}, a, { can_write: a.can_write !== false }); }); syncBaseUnread(areas);
     try { localStorage.setItem(lsKey, JSON.stringify(areas)); } catch (e) {}
     await idbPutAll("areas", areas);
     renderAreas();
@@ -1046,6 +1117,10 @@ async function renderAreas() {
       if (!isMe && !showF) continue;
       const l = await getCrosspostMatchesForFolder(c), u = l.filter(isVirtItemUnread).length;
       vHtml += '<div class="area-row" onclick="openCrosspostArea(\'' + String(c.id).replace(/'/g, "\\'") + '\')" style="background:rgba(92,225,230,0.06);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--cyan);' + (u ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ ' + esc(c.name || 'ПАПКА') + ' ]</div><span class="badge ' + (u ? '' : 'zero') + '">' + (u ? (u + ' / ') : '') + l.length + '</span></div>';
+    }
+    if (localStorage.getItem('gw_show_starred_folder') === '1') {
+      const favList = getStarredSnapshots();
+      vHtml += '<div class="area-row" onclick="openStarredArea()" style="background:rgba(245,203,92,0.08);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--gold);' + (favList.length ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Избранное ★ ]</div><span class="badge ' + (favList.length ? '' : 'zero') + '">' + favList.length + '</span></div>';
     }
     const snt = getAllSentSafe(), sU = snt.filter(isVirtItemUnread).length;
     vHtml += '<div class="area-row" onclick="openSentArea()" style="background:rgba(110,222,138,0.05);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--green,#6ede8a);' + (sU ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Отправленные ]</div><span class="badge ' + (sU ? '' : 'zero') + '">' + snt.length + '</span></div>';
@@ -1134,6 +1209,7 @@ async function openArea(areaId) {
   if (areaId === 'sent') return openSentArea();
   if (areaId === 'crosspost') return openCrosspostArea(currentArea && currentArea.cp_id);
   if (areaId === 'drafts') return openDraftsArea();
+  if (areaId === 'starred') return openStarredArea();
   const numId = Number(areaId);
   currentArea = areas.find(a => Number(a.id) === numId) || { id: numId, name: 'Эха #' + numId, last_read_id: 0 };
   expandedEchoThreads.clear();
@@ -1143,7 +1219,9 @@ async function openArea(areaId) {
   if (document.getElementById("btnEchoSelectMode")) document.getElementById("btnEchoSelectMode").classList.remove("active");
 
   hideAllViews();
+  saveNavState({ view: 'areaMsgs', areaId: numId, areaName: currentArea.name });
   document.getElementById("areaMsgsView").classList.remove("hidden");
+  document.querySelectorAll("#areaMsgsView button").forEach(b => { if (b.textContent.includes("Обновить")) b.classList.toggle("hidden", Boolean(currentArea && (currentArea.is_virtual || currentArea.is_drafts))); });
   document.getElementById("currentAreaTitle").innerHTML = esc(currentArea.name) + getDeltaTag(currentArea);
   currentMsgs = [];
   renderAreaMsgs();
@@ -1197,11 +1275,7 @@ function renderAreaMsgs() {
     const canSel = echoSelectMode && !m.is_pending;
     const cb = canSel ? '<input type="checkbox" ' + (selectedEchoIds.has(Number(m.id)) ? 'checked' : '') + ' onclick="toggleEchoItemSelect(' + Number(m.id) + ', this.checked, event)" style="width:18px;height:18px;margin:0 8px 0 0;flex-shrink:0;" />' : '';
     const ownKind = getOwnMessageKind(m);
-    const rowBgStyle = ownKind === 'self'
-      ? (indent ? 'padding-left:24px;border-left:3px solid #3cb371;background:rgba(46,139,87,0.18);' : 'border-left:3px solid #3cb371;background:rgba(46,139,87,0.16);')
-      : ownKind === 'robot'
-        ? (indent ? 'padding-left:24px;border-left:3px solid #236b43;background:rgba(22,74,48,0.26);' : 'border-left:3px solid #236b43;background:rgba(22,74,48,0.24);')
-        : (indent ? 'padding-left:24px;border-left:2px solid var(--border);background:rgba(255,255,255,0.015);' : '');
+    const rowBgStyle = (indent ? 'padding-left:24px;border-left:2px solid var(--border);' : '') + getOwnRowCss(ownKind);
     const authorHtml = ownKind === 'self'
       ? '<span style="color:var(--green, #4caf50);">' + esc(m.from_name) + '</span>'
       : ownKind === 'robot'
@@ -1210,7 +1284,7 @@ function renderAreaMsgs() {
     const click = canSel ? 'toggleEchoItemSelect(' + Number(m.id) + ', !selectedEchoIds.has(' + Number(m.id) + ')); renderAreaMsgs();' : 'openMessage(' + idx + ', \'echo\')';
     return '<div class="msg-row ' + (unread ? 'msg-unread' : '') + '" style="' + rowBgStyle + '" onclick="' + click + '">' +
       '<div style="display:flex;align-items:center;overflow:hidden;text-overflow:ellipsis;flex:1;">' + cb +
-        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj"' + subjColorStyle + '>' + tag + (unread ? '● ' : '') + esc(m.subject || '(без темы)') + areaSuffix + '</div><div class="area-desc">' + authorHtml + ' (' + esc(m.from_ftn_addr) + ') → ' + esc(m.to_name) + '</div></div>' +
+        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj"' + subjColorStyle + '>' + tag + (unread ? '● ' : '') + esc(m.subject || '(без темы)') + getMsgStarsBadge(m) + areaSuffix + '</div><div class="area-desc">' + authorHtml + ' (' + esc(m.from_ftn_addr) + ') → ' + esc(m.to_name) + '</div></div>' +
       '</div><div class="area-desc" style="white-space:nowrap;">' + dt + '</div></div>';
   };
 
@@ -1256,10 +1330,30 @@ function renderAreaMsgs() {
   list.innerHTML = rendered.length ? rendered.join('') : '<div style="padding:12px;color:var(--muted);">Нет непрочитанных сообщений.</div>';
 }
 
+function linkifyAndEmbedLine(rawLine, baseClass) {
+  const line = String(rawLine || "");
+  if (!line) return "<div" + (baseClass ? " class=\"" + baseClass + "\"" : "") + ">&nbsp;</div>";
+  const urlRe = /((?:https?|ftps?|gopher|telnet):\/\/[^\s<>"'\]\)]+|\bwww\.[^\s<>"'\]\)]+)/gi;
+  let out = "", lastIdx = 0, imgs = [], m;
+  while ((m = urlRe.exec(line)) !== null) {
+    out += esc(line.slice(lastIdx, m.index));
+    let rawUrl = m[0], trail = "";
+    while (/[.,;:!?)]$/.test(rawUrl)) { trail = rawUrl.slice(-1) + trail; rawUrl = rawUrl.slice(0, -1); }
+    const href = /^www\./i.test(rawUrl) ? ("https://" + rawUrl) : rawUrl;
+    const safeHref = href.replace(/"/g, "&quot;");
+    out += "<a class=\"msg-link\" href=\"" + safeHref + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + esc(rawUrl) + "</a>" + esc(trail);
+    if (/\.(jpe?g|png|gif|webp|bmp|svg)(?:[?#][^\s]*)?$/i.test(rawUrl) && /^https?:\/\//i.test(href)) imgs.push(safeHref);
+    lastIdx = m.index + m[0].length;
+  }
+  out += esc(line.slice(lastIdx));
+  const imgHtml = imgs.map(u => "<div class=\"msg-inline-img-wrap\"><a href=\"" + u + "\" target=\"_blank\" rel=\"noopener noreferrer\"><img class=\"msg-inline-img\" src=\"" + u + "\" loading=\"lazy\" onerror=\"this.parentElement.parentElement.style.display='none'\" /></a></div>").join("");
+  return "<div" + (baseClass ? " class=\"" + baseClass + "\"" : "") + ">" + (out || "&nbsp;") + "</div>" + imgHtml;
+}
 async function openMessage(idx, source) {
   if (source === 'netmail') { currentMsgs = netmailMsgs; currentArea = null; }
   if (idx < 0 || idx >= currentMsgs.length) return;
   currentMsgIdx = idx; const m = currentMsgs.at(idx);
+  saveNavState({ view: 'read', source: currentArea ? 'echo' : 'netmail', areaId: currentArea ? currentArea.id : null, areaName: currentArea ? currentArea.name : 'NETMAIL', msgId: m.id, msgid: m.msgid || '', idx });
   hideAllViews(); document.getElementById('readView').classList.remove('hidden');
   const repBtn = document.getElementById('btnReadRepeatNm');
   if (repBtn) repBtn.classList.toggle('hidden', Boolean(currentArea));
@@ -1269,14 +1363,14 @@ async function openMessage(idx, source) {
   const formattedLines = (m.message || m.text || '').split(/\r\n|\r|\n/).map(line => {
     const isKludge = line.charCodeAt(0) === 1 || line.startsWith('SEEN-BY:') || line.startsWith('AREA:');
     if (isKludge) return '<div class="line-kludge ' + (showKludges ? '' : 'hidden') + '">' + esc(line.replace(/^\x01/, '@')) + '</div>';
-    if (line.trim().startsWith('---') || line.trim().startsWith('* Origin:')) return '<div class="line-origin">' + esc(line) + '</div>';
+    if (line.trim().startsWith('---') || line.trim().startsWith('* Origin:')) return linkifyAndEmbedLine(line, 'line-origin');
     const qMatch = line.match(/^\s*[A-Za-zА-Яа-я0-9]{0,5}(>{1,})/);
     if (qMatch) {
       const lvl = qMatch[1].length;
       const qCls = lvl === 1 ? 'line-quote-1' : (lvl === 2 ? 'line-quote-2' : 'line-quote-3');
-      return '<div class="' + qCls + '">' + esc(line) + '</div>';
+      return linkifyAndEmbedLine(line, qCls);
     }
-    return '<div>' + (esc(line) || '&nbsp;') + '</div>';
+    return linkifyAndEmbedLine(line, '');
   }).join('');
   document.getElementById('readContainer').innerHTML =
     '<div class="msg-header"><div><span class="lbl">Area:</span> <b style="color:var(--gold);">' + esc(currentArea ? currentArea.name : 'NETMAIL') + '</b></div>' +
@@ -1290,7 +1384,7 @@ async function openMessage(idx, source) {
     })()) +
     '<div><span class="lbl">From:</span> ' + esc(m.from_name) + ' &lt;' + esc(fromAddr) + '&gt;</div>' +
     '<div><span class="lbl">To:</span> ' + esc(m.to_name) + esc(toAddr) + '</div>' +
-    '<div><span class="lbl">Subj:</span> <b>' + esc(m.subject || '') + '</b></div><div><span class="lbl">Date:</span> ' + dt + '</div></div>' +
+    '<div><span class="lbl">Subj:</span> <b>' + esc(m.subject || '') + '</b></div><div><span class="lbl">Date:</span> ' + dt + '</div>' + renderReadStarsBar(m) + '</div>' +
     '<div class="msg-body">' + formattedLines +
     (m.seen_by ? '<div class="line-kludge ' + (showKludges ? '' : 'hidden') + '">SEEN-BY: ' + esc(m.seen_by) + '</div>' : '') +
     (m.path ? '<div class="line-kludge ' + (showKludges ? '' : 'hidden') + '">@PATH: ' + esc(m.path) + '</div>' : '') +
@@ -1332,7 +1426,7 @@ async function openMessage(idx, source) {
         aObj.last_read_id = currentArea.last_read_id;
         aObj.unread_msgs = (currentMsgs || []).filter(x => isEchoMsgUnread(x, currentArea.last_read_id, fSet)).length;
       }
-      if (appIsOnline) api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: m.id }) }).catch(() => {});
+      if (appIsOnline) api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: m.id, unread_ids: [...fSet] }) }).catch(() => {});
     }
   }
 }
@@ -1414,11 +1508,11 @@ async function markAllAreaRead() {
   currentArea.last_read_id = maxId;
   currentArea.unread_msgs = 0;
   const aInList = areas.find(a => Number(a.id) === Number(currentArea.id));
-  if (aInList) { aInList.last_read_id = maxId; aInList.unread_msgs = 0; } areaBaseUnread.set(Number(currentArea.id), 0);
+  if (aInList) { aInList.last_read_id = maxId; aInList.unread_msgs = 0; } areaBaseUnread.set(Number(currentArea.id), 0); saveBaseUnreadToStorage();
   try { localStorage.setItem('gw_areas_cache_' + (currentUser ? currentUser.id : 0), JSON.stringify(areas)); } catch (e) {}
   renderAreaMsgs();
   if (appIsOnline && maxId > 0) {
-    api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: maxId }) }).catch(() => {});
+    api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: maxId, unread_ids: [] }) }).catch(() => {});
   }
   showToast('Все сообщения в эхе отмечены прочитанными');
 }
@@ -1502,7 +1596,7 @@ function idbSaveDraft(d) {
 function idbDeleteDraft(draftId) {
   if (!draftId) return Promise.resolve();
   try {
-    const list = getAllDraftsSafe().filter(x => x.draft_id !== draftId);
+    const allD = getAllDraftsSafe(); const delItem = allD.find(x => x.draft_id === draftId); if (delItem) { try { const tr = JSON.parse(localStorage.getItem('gw_trash_' + (currentUser ? currentUser.id : 0)) || '[]'); tr.unshift(Object.assign({ deleted_at: Date.now() }, delItem)); localStorage.setItem('gw_trash_' + (currentUser ? currentUser.id : 0), JSON.stringify(tr.slice(0, 100))); } catch (e) {} } const list = allD.filter(x => x.draft_id !== draftId);
     localStorage.setItem(getDraftsLsKey(), JSON.stringify(list));
   } catch (e) {}
   return new Promise(r => {
@@ -1605,6 +1699,8 @@ function applyServerProfileSettings(u) {
   if (s.msg_tpl && typeof s.msg_tpl === 'object') localStorage.setItem('gw_msg_tpl_' + uid, JSON.stringify(s.msg_tpl));
   if (Array.isArray(s.cp_folders) && s.cp_folders.length) localStorage.setItem('gw_cp_folders_' + uid, JSON.stringify(s.cp_folders));
   if (s.echo_names && typeof s.echo_names === 'object') localStorage.setItem('gw_echo_names_' + uid, JSON.stringify(s.echo_names));
+  if (s.scoring && typeof s.scoring === 'object') localStorage.setItem('gw_scoring_' + uid, JSON.stringify(s.scoring));
+  if (s.stars_map && typeof s.stars_map === 'object') localStorage.setItem('gw_stars_' + uid, JSON.stringify(s.stars_map));
   if (typeof s.mob_tpl === 'string' && s.mob_tpl) { localStorage.setItem('gw_mob_tpl', s.mob_tpl); if (typeof applyMobTplSetting === 'function') applyMobTplSetting(); }
 }
 
@@ -2589,7 +2685,7 @@ function renderNetmail() {
         : esc(m.from_name);
     return '<div class="msg-row ' + (unread ? 'msg-unread' : '') + '" style="' + nmRowStyle + '" onclick="' + click + '">' +
       '<div style="display:flex;align-items:center;overflow:hidden;text-overflow:ellipsis;flex:1;">' + cb +
-        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj">' + (unread ? '● ' : '') + dirTag + esc(m.subject || '(без темы)') + '</div><div class="area-desc">' + nmAuthorHtml + ' (' + esc(m.from_address) + ') → ' + esc(m.to_name) + ' (' + esc(m.to_address || '') + ')</div></div>' +
+        '<div style="overflow:hidden;text-overflow:ellipsis;"><div class="msg-subj">' + (unread ? '● ' : '') + dirTag + esc(m.subject || '(без темы)') + getMsgStarsBadge(m) + getMsgStarsBadge(m) + '</div><div class="area-desc">' + nmAuthorHtml + ' (' + esc(m.from_address) + ') → ' + esc(m.to_name) + ' (' + esc(m.to_address || '') + ')</div></div>' +
       '</div><div class="area-desc" style="white-space:nowrap;">' + dt + '</div></div>';
   };
 
@@ -2831,7 +2927,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796502306357').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
+(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796514126806').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
@@ -3045,3 +3141,289 @@ async function saveProfile() {
   window.addEventListener("orientationchange", () => setTimeout(checkExit, 150));
   window.addEventListener("resize", checkExit);
 })();
+
+(function gwAutoLandscapeFullscreen() {
+  const isMobLandscape = () => Math.min(window.innerWidth, window.innerHeight) <= 520 && window.innerWidth > window.innerHeight && window.matchMedia("(pointer: coarse)").matches;
+  const syncFsBtn = () => {
+    const sm = document.getElementById("settingsMenu");
+    if (!sm) return;
+    let btn = document.getElementById("btnMenuExitFs");
+    if (!btn) {
+      btn = Object.assign(document.createElement("button"), {
+        id: "btnMenuExitFs", type: "button", textContent: "Обычный экран",
+        onclick: () => { closeSettingsMenu(); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
+      });
+      btn.style.cssText = "text-align:left;width:100%;margin:0;color:var(--cyan);";
+      sm.insertBefore(btn, sm.firstChild);
+    }
+    btn.classList.toggle("hidden", !document.fullscreenElement);
+  };
+  const tryFs = () => {
+    if (document.body.classList.contains("mob-tpl-default")) return;
+    if (isMobLandscape() && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+    }
+  };
+  const checkExit = () => {
+    syncFsBtn();
+    if (window.innerHeight > window.innerWidth && document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+  document.addEventListener("pointerdown", tryFs, { passive: true });
+  document.addEventListener("fullscreenchange", syncFsBtn);
+  window.addEventListener("orientationchange", () => setTimeout(checkExit, 150));
+  window.addEventListener("resize", checkExit);
+})();
+
+function openFaq() {
+  const items = [{ q: "Куда делся мой нетмейл? Исчезли все сообщения!", a: "Посмотрите, не включена ли в настройках кнопка «Только новые»?" }];
+  const box = document.getElementById("faqContent");
+  if (box) box.innerHTML = items.map(it => '<div class="faq-zebra-item"><div style="color:var(--gold);font-weight:bold;margin-bottom:4px;">В: ' + esc(it.q) + '</div><div style="color:var(--text);">О: ' + esc(it.a) + '</div></div>').join("");
+}
+let srchPrevArea = null, srchResultsCache = [];
+function openSearchView() { srchPrevArea = currentArea; hideAllViews(); document.getElementById("searchView").classList.remove("hidden"); const i = document.getElementById("srchQuery"); if (i) setTimeout(() => i.focus(), 30); }
+function closeSearchView() { srchPrevArea && srchPrevArea.id ? openArea(srchPrevArea.id) : switchTab("areas"); }
+function toggleSearchAdvRules(on) {
+  const box = document.getElementById("srchAdvBox"), list = document.getElementById("srchAdvRulesList");
+  if (box) box.classList.toggle("hidden", !on);
+  if (on && list && !list.children.length) addCpRuleRow(list);
+}
+function buildSearchRulesFromUi() {
+  const q = (document.getElementById("srchQuery")?.value || "").trim(), useAdv = document.getElementById("srchAdvCond")?.checked, rules = [];
+  if (useAdv) document.querySelectorAll("#srchAdvRulesList .cp-rule-row").forEach(r => { const val = r.querySelector(".cp-v")?.value.trim(); if (val) rules.push({ field: r.querySelector(".cp-f")?.value || "BODY", op: r.querySelector(".cp-o")?.value || "contains_ci", val }); });
+  if (q) {
+    [["srchF_from","FROM"],["srchF_to","TO"],["srchF_subj","SUBJ"],["srchF_body","BODY"]].forEach(([id, field]) => { if (document.getElementById(id)?.checked) rules.push({ field, op: "contains_ci", val: q }); });
+  }
+  return { rules, logic: useAdv ? (document.getElementById("srchAdvLogic")?.value || "AND") : "OR" };
+}
+function saveSearchAsVirtualArea() {
+  const name = ((document.getElementById("srchVirtName")?.value || "").trim() || (document.getElementById("srchQuery")?.value || "").trim() || "ПОИСК").toUpperCase();
+  const { rules, logic } = buildSearchRulesFromUi();
+  if (!rules.length) return showToast("Введите текст или условие", true);
+  const folders = getCrosspostFolders();
+  folders.push({ id: "cp_" + Date.now(), name, srcEcho: true, srcNetmail: Boolean(document.getElementById("srchS_nm")?.checked), srcSent: Boolean(document.getElementById("srchS_sent")?.checked), srcDrafts: Boolean(document.getElementById("srchS_draft")?.checked), logic, rules });
+  saveCrosspostFolders(folders); localStorage.setItem("gw_show_filters", "1"); showToast("Папка [" + name + "] создана");
+}
+function getSearchableBody(txt, incFooter) {
+  const lines = String(txt || "").split(/\r\n|\r|\n/);
+  const out = [];
+  for (const l of lines) {
+    const tr = l.trim();
+    if (l.charCodeAt(0) === 1 || tr.startsWith("SEEN-BY:") || tr.startsWith("AREA:")) continue;
+    if (!incFooter && (tr === "--" || l.startsWith("-- ") || tr === "---" || tr.startsWith("--- ") || tr.startsWith("... ") || tr.startsWith("* Origin:"))) break;
+    out.push(l);
+  }
+  return out.join("\n");
+}
+async function runGlobalSearch() {
+  const resBox = document.getElementById("srchResultsList"); if (!resBox) return;
+  const q = (document.getElementById("srchQuery")?.value || "").trim().toLowerCase(), useAdv = document.getElementById("srchAdvCond")?.checked, advRules = [];
+  if (useAdv) document.querySelectorAll("#srchAdvRulesList .cp-rule-row").forEach(r => { const val = r.querySelector(".cp-v")?.value.trim(); if (val) advRules.push({ field: r.querySelector(".cp-f")?.value || "BODY", op: r.querySelector(".cp-o")?.value || "contains_ci", val }); });
+  if (!q && !advRules.length) return showToast("Введите текст или условие поиска", true);
+  const areaMap = new Map((areas || []).map(a => [Number(a.id), a.name])), pool = [];
+  for (const m of await idbGetAll("messages")) pool.push(Object.assign({}, m, { _src: "echo", area_name: areaMap.get(Number(m.echoarea_id)) || ("#" + m.echoarea_id) }));
+  if (document.getElementById("srchS_nm")?.checked) ((netmailMsgs && netmailMsgs.length) ? netmailMsgs : await idbGetAll("netmail")).forEach(m => pool.push(Object.assign({}, m, { _src: "netmail", area_name: "NETMAIL" })));
+  if (document.getElementById("srchS_sent")?.checked) getAllSentSafe().forEach(m => pool.push(Object.assign({}, m, { _src: "sent" })));
+  if (document.getElementById("srchS_out")?.checked) { (await idbGetAll("outbox")).forEach(m => pool.push(Object.assign({}, m, { _src: "outbox", area_name: "ОЧЕРЕДЬ", from_name: currentUser?.ftn_name || "" }))); (await idbGetAll("pending")).forEach(m => pool.push(Object.assign({}, m, { _src: "pending", area_name: areaMap.get(Number(m.echoarea_id)) || "ОЖИДАНИЕ" }))); }
+  if (document.getElementById("srchS_draft")?.checked) getAllDraftsSafe().forEach(d => pool.push({ id: d.draft_id, area_name: "ЧЕРНОВИК", from_name: currentUser?.ftn_name || "", to_name: d.to_name, subject: d.subject, message: (d.greet || "") + "\n" + (d.text || ""), date: d.updated_at, _src: "draft" }));
+  if (document.getElementById("srchS_del")?.checked) { try { JSON.parse(localStorage.getItem("gw_trash_" + (currentUser ? currentUser.id : 0)) || "[]").forEach(d => pool.push({ id: d.draft_id, area_name: "УДАЛЁННОЕ", from_name: currentUser?.ftn_name || "", to_name: d.to_name, subject: d.subject, message: (d.greet || "") + "\n" + (d.text || ""), date: d.deleted_at || d.updated_at, _src: "trash" })); } catch (e) {} }
+  const logic = document.getElementById("srchAdvLogic")?.value || "AND", fF = document.getElementById("srchF_from")?.checked, fT = document.getElementById("srchF_to")?.checked, fS = document.getElementById("srchF_subj")?.checked, fB = document.getElementById("srchF_body")?.checked;
+  srchResultsCache = pool.filter(it => (!onlySt || (getMsgStars(it) > 0 && getMsgStars(it) <= minSt)) && (!advRules.length || (logic === "AND" ? advRules.every(r => matchCpRule(it, r)) : advRules.some(r => matchCpRule(it, r)))) && (!q || [fF ? it.from_name : "", fT ? it.to_name : "", fS ? it.subject : "", fB ? getSearchableBody(it.message || it.text, document.getElementById("srchS_footer")?.checked) : ""].filter(Boolean).join("\n").toLowerCase().includes(q))).sort((a, b) => Number(b.date || 0) - Number(a.date || 0));
+  resBox.innerHTML = srchResultsCache.length ? srchResultsCache.map((m, i) => '<div class="msg-row" onclick="openSearchResult(' + i + ')"><div style="overflow:hidden;text-overflow:ellipsis;flex:1;"><div class="msg-subj">' + esc(m.subject || "(без темы)") + ' <span style="color:var(--cyan);font-size:0.85em;">[' + esc(m.area_name || "") + ']</span></div><div class="area-desc">' + esc(m.from_name || "") + ' → ' + esc(m.to_name || "") + '</div></div><div class="area-desc">' + (m.date ? new Date(Number(m.date)).toLocaleString("ru-RU", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "") + '</div></div>').join("") : '<div style="padding:12px;color:var(--muted);">Ничего не найдено.</div>';
+}
+function openSearchResult(idx) { currentArea = { id: "search", name: "[ Поиск ]", last_read_id: 0, is_virtual: true }; currentMsgs = srchResultsCache; openMessage(idx, "echo"); }
+
+function getScoringCfg() {
+  const uid = currentUser ? currentUser.id : 0;
+  try { return Object.assign({ ownBgOn: false, ownColor: "#2e8b57", ownDimOn: false }, JSON.parse(localStorage.getItem("gw_scoring_" + uid) || "{}")); } catch (e) { return { ownBgOn: false, ownColor: "#2e8b57", ownDimOn: false }; }
+}
+function getOwnRowCss(kind) {
+  if (!kind) return "";
+  const cfg = getScoringCfg();
+  let css = "";
+  if (cfg.ownBgOn && cfg.ownColor) {
+    const h = cfg.ownColor.replace("#", "");
+    const r = parseInt(h.slice(0, 2), 16) || 46, g = parseInt(h.slice(2, 4), 16) || 139, b = parseInt(h.slice(4, 6), 16) || 87;
+    css += "background:rgba(" + r + "," + g + "," + b + "," + (kind === "self" ? "0.18" : "0.10") + ");border-left:3px solid " + cfg.ownColor + ";";
+  }
+  if (cfg.ownDimOn) css += "opacity:0.62;";
+  return css;
+}
+function openScoringView() {
+  const cfg = getScoringCfg();
+  if (document.getElementById("scOwnBgOn")) document.getElementById("scOwnBgOn").checked = Boolean(cfg.ownBgOn);
+  if (document.getElementById("scOwnColor")) document.getElementById("scOwnColor").value = cfg.ownColor || "#2e8b57";
+  if (document.getElementById("scOwnDimOn")) document.getElementById("scOwnDimOn").checked = Boolean(cfg.ownDimOn);
+}
+function saveScoringCfg() {
+  const uid = currentUser ? currentUser.id : 0;
+  const cfg = {
+    ownBgOn: Boolean(document.getElementById("scOwnBgOn")?.checked),
+    ownColor: document.getElementById("scOwnColor")?.value || "#2e8b57",
+    ownDimOn: Boolean(document.getElementById("scOwnDimOn")?.checked)
+  };
+  localStorage.setItem("gw_scoring_" + uid, JSON.stringify(cfg));
+  if (token && currentUser && appIsOnline) {
+    api("/api/me/profile", { method: "POST", body: JSON.stringify({ settings_json: { scoring: cfg } }) }).catch(() => {});
+  }
+}
+function getMsgStarKey(m) {
+  if (!m) return "";
+  if (m.star_key) return String(m.star_key);
+  const mid = String(m.msgid || "").trim();
+  if (mid) return "mid:" + mid;
+  const area = String(m.area_name || (currentArea && currentArea.name) || (m.mode === "netmail" ? "NETMAIL" : (m.echoarea_id || "0"))).toUpperCase();
+  return "loc:" + area + ":" + String(m.id || 0);
+}
+function getStarsStore() {
+  const uid = currentUser ? currentUser.id : 0;
+  try { return JSON.parse(localStorage.getItem("gw_stars_" + uid) || "{}"); } catch (e) { return {}; }
+}
+function getMsgStars(m) {
+  const st = getStarsStore()[getMsgStarKey(m)];
+  return st ? Number(st.stars || 0) : 0;
+}
+function getMsgStarsBadge(m) {
+  const n = getMsgStars(m);
+  return n > 0 ? ' <span style="color:var(--gold);font-size:0.9em;">' + "★".repeat(n) + "</span>" : "";
+}
+function getStarredSnapshots() {
+  return Object.values(getStarsStore()).filter(x => x && x.stars > 0 && x.msg).map(x => Object.assign({}, x.msg, { star_key: x.key }));
+}
+function setCurrentMsgStars(stars) {
+  const m = currentMsgs.at(currentMsgIdx);
+  if (!m) return;
+  const uid = currentUser ? currentUser.id : 0;
+  const store = getStarsStore();
+  const key = getMsgStarKey(m);
+  if (stars <= 0) {
+    delete store[key];
+  } else {
+    const areaName = m.area_name || (currentArea ? currentArea.name : "NETMAIL");
+    store[key] = { key, stars, saved_at: Date.now(), msg: Object.assign({}, m, { area_name: areaName, star_key: key }) };
+  }
+  localStorage.setItem("gw_stars_" + uid, JSON.stringify(store));
+  const bar = document.getElementById("readStarsBar");
+  if (bar) bar.outerHTML = renderReadStarsBar(m);
+  if (token && currentUser && appIsOnline) {
+    api("/api/me/profile", { method: "POST", body: JSON.stringify({ settings_json: { stars_map: store } }) }).catch(() => {});
+  }
+}
+function renderReadStarsBar(m) {
+  const cur = getMsgStars(m);
+  let btns = "";
+  for (let i = 1; i <= 5; i++) {
+    btns += '<button type="button" onclick="setCurrentMsgStars(' + (cur === i ? 0 : i) + ')" style="background:transparent;border:none;padding:0 3px;margin:0;font-size:18px !important;color:' + (i <= cur ? "var(--gold,#f5cb5c)" : "var(--muted)") + ';cursor:pointer;">' + (i <= cur ? "★" : "☆") + "</button>";
+  }
+  return '<div id="readStarsBar" style="margin-top:4px;display:flex;align-items:center;gap:2px;"><span class="lbl">Оценка:</span>' + btns + (cur > 0 ? '<button type="button" onclick="setCurrentMsgStars(0)" style="background:transparent;border:none;color:var(--muted);padding:0 6px;margin:0;font-size:12px !important;" title="Снять звезду">✕</button>' : "") + "</div>";
+}
+
+function getNavStateKey() { return "gw_nav_state_" + (currentUser ? currentUser.id : 0); }
+function saveNavState(patch) {
+  if (!currentUser) return;
+  try {
+    const prev = JSON.parse(localStorage.getItem(getNavStateKey()) || "{}");
+    const m = document.querySelector("main");
+    const next = Object.assign({}, prev, patch, {
+      expandedThreads: [...(expandedEchoThreads || [])],
+      scrollTop: m ? m.scrollTop : 0,
+      savedAt: Date.now()
+    });
+    localStorage.setItem(getNavStateKey(), JSON.stringify(next));
+  } catch (e) {}
+}
+window.addEventListener("pagehide", () => saveNavState({}));
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveNavState({}); });
+async function restoreNavState() {
+  if (!currentUser) return false;
+  let st = null;
+  try { st = JSON.parse(localStorage.getItem(getNavStateKey()) || "null"); } catch (e) {}
+  if (!st || !st.view || st.view === "areas") return false;
+  try {
+    if (st.view === "read") {
+      if (st.source === "netmail" || !st.areaId) {
+        await loadNetmail();
+        const i = (netmailMsgs || []).findIndex(x => (st.msgId && Number(x.id) === Number(st.msgId)) || (st.msgid && String(x.msgid) === String(st.msgid)));
+        const targetIdx = i >= 0 ? i : Math.min(Math.max(0, Number(st.idx || 0)), Math.max(0, (netmailMsgs || []).length - 1));
+        if (netmailMsgs && netmailMsgs[targetIdx]) { await openMessage(targetIdx, "netmail"); return true; }
+      } else if (st.areaId === "sent") {
+        await openSentArea();
+      } else if (st.areaId === "crosspost") {
+        await openCrosspostArea();
+      } else {
+        await openArea(st.areaId);
+      }
+      if (Array.isArray(st.expandedThreads)) expandedEchoThreads = new Set(st.expandedThreads);
+      const i = (currentMsgs || []).findIndex(x => (st.msgId && Number(x.id) === Number(st.msgId)) || (st.msgid && String(x.msgid) === String(st.msgid)));
+      const targetIdx = i >= 0 ? i : Math.min(Math.max(0, Number(st.idx || 0)), Math.max(0, (currentMsgs || []).length - 1));
+      if (currentMsgs && currentMsgs[targetIdx]) { await openMessage(targetIdx, "echo"); return true; }
+    } else if (st.view === "areaMsgs" && st.areaId) {
+      if (st.areaId === "sent") await openSentArea();
+      else if (st.areaId === "crosspost") await openCrosspostArea();
+      else if (st.areaId === "drafts") await openDraftsArea();
+      else await openArea(st.areaId);
+      if (Array.isArray(st.expandedThreads)) { expandedEchoThreads = new Set(st.expandedThreads); renderAreaMsgs(); }
+      if (st.scrollTop) setTimeout(() => { const m = document.querySelector("main"); if (m) m.scrollTop = Number(st.scrollTop); }, 60);
+      return true;
+    } else if (["netmail", "areafix", "outbox", "profile", "scoring", "faq", "help", "about", "users"].includes(st.view)) {
+      await switchTab(st.view);
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+let starredExactFilter = 0, starredSortBy = "stars", starredSortDir = "desc";
+function setStarredControls(exact, sortBy, dir) {
+  if (exact !== undefined) starredExactFilter = Number(exact);
+  if (sortBy !== undefined) { starredSortBy = sortBy; echoSortMode = sortBy; }
+  if (dir !== undefined) { starredSortDir = dir; globalSortDir = dir; }
+  openStarredArea();
+}
+function openStarredArea() {
+  currentArea = { id: "starred", name: "[ Избранное ★ ]", last_read_id: 0, is_virtual: true };
+  echoSortMode = starredSortBy;
+  globalSortDir = starredSortDir;
+  expandedEchoThreads.clear(); echoSelectMode = false; selectedEchoIds.clear();
+  try { updateEchoActionBtn(); } catch (e) {}
+  hideAllViews();
+  document.getElementById("areaMsgsView").classList.remove("hidden");
+  document.querySelectorAll("#areaMsgsView button").forEach(b => { if (b.textContent.includes("Обновить")) b.classList.add("hidden"); });
+
+  const filterBtns = [0, 1, 2, 3, 4, 5].map(n => {
+    const lbl = n === 0 ? "Все ★" : ("Только " + n + "★");
+    const act = starredExactFilter === n ? "active" : "";
+    return '<button type="button" onclick="setStarredControls(' + n + ', undefined, undefined)" class="' + act + '" style="padding:2px 6px;margin:0;font-size:12px !important;">' + lbl + '</button>';
+  }).join(" ");
+
+  const nextDir = starredSortDir === "desc" ? "asc" : "desc";
+  const sortBtns =
+    '<button type="button" onclick="setStarredControls(undefined, \'stars\', undefined)" class="' + (starredSortBy === "stars" ? "active" : "") + '" style="padding:2px 6px;margin:0;font-size:12px !important;">По звёздам</button> ' +
+    '<button type="button" onclick="setStarredControls(undefined, \'date\', undefined)" class="' + (starredSortBy === "date" ? "active" : "") + '" style="padding:2px 6px;margin:0;font-size:12px !important;">По дате</button> ' +
+    '<button type="button" onclick="setStarredControls(undefined, undefined, \'' + nextDir + '\')" class="' + (starredSortDir === "desc" ? "active" : "") + '" style="padding:2px 6px;margin:0;font-size:12px !important;">' + (starredSortDir === "desc" ? "Спад" : "Рост") + '</button>';
+
+  document.getElementById("currentAreaTitle").innerHTML =
+    '<div>[ Избранное ★ ]</div>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;align-items:center;">' + filterBtns + '<span style="color:var(--border);">|</span>' + sortBtns + '</div>';
+
+  const mult = starredSortDir === "asc" ? 1 : -1;
+  currentMsgs = getStarredSnapshots()
+    .filter(m => {
+      const s = getMsgStars(m);
+      if (s <= 0) return false;
+      return starredExactFilter === 0 ? true : (s === starredExactFilter);
+    })
+    .sort((a, b) => {
+      if (starredSortBy === "stars") {
+        const diff = (getMsgStars(a) - getMsgStars(b)) * mult;
+        if (diff !== 0) return diff;
+      }
+      return (normMsgTs(a) - normMsgTs(b)) * mult;
+    });
+
+  const prevThreadMode = echoThreadMode;
+  echoThreadMode = false;
+  renderAreaMsgs();
+  echoThreadMode = prevThreadMode;
+}

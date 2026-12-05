@@ -258,6 +258,7 @@ async function initDb() {
     'PRIMARY KEY (user_id, echoarea_id)' +
     ');'
   );
+  await pool.query("ALTER TABLE goldweb_lastread ADD COLUMN IF NOT EXISTS unread_ids TEXT DEFAULT '[]';");
 
   const adminUser = process.env.WEB_USER || 'user';
   const adminPass = process.env.WEB_PASS || 'admin123';
@@ -322,14 +323,14 @@ app.get("/api/areas", authMiddleware, async (req, res) => {
   try {
     const postAddr = getPostAddr(req.user);
     const q = await pool.query(
-      "SELECT a.id, a.name, a.description, a.grp, a.wlevel, COALESCE(lr.last_id, 0) AS last_read_id, COUNT(m.id)::int AS total_msgs, COUNT(m.id) FILTER (WHERE m.id > COALESCE(lr.last_id, 0))::int AS unread_msgs, MAX(m.id) AS max_id, MAX(m.date) AS last_msg_date, " +
+      "SELECT a.id, a.name, a.description, a.grp, a.wlevel, COALESCE(lr.last_id, 0) AS last_read_id, COALESCE(lr.unread_ids, '[]') AS unread_ids, COUNT(m.id)::int AS total_msgs, COUNT(m.id) FILTER (WHERE m.id > COALESCE(lr.last_id, 0))::int AS unread_msgs, MAX(m.id) AS max_id, MAX(m.date) AS last_msg_date, " +
       "CASE WHEN $2 = $3 THEN TRUE ELSE EXISTS(SELECT 1 FROM subscription s JOIN links l ON l.id = s.link_id WHERE s.echoarea_id = a.id AND l.ftn_address = $2) END AS can_write " +
-      "FROM echoarea a LEFT JOIN echomail m ON m.echoarea_id = a.id LEFT JOIN goldweb_lastread lr ON lr.echoarea_id = a.id AND lr.user_id = $1 GROUP BY a.id, lr.last_id ORDER BY a.name ASC",
+      "FROM echoarea a LEFT JOIN echomail m ON m.echoarea_id = a.id LEFT JOIN goldweb_lastread lr ON lr.echoarea_id = a.id AND lr.user_id = $1 GROUP BY a.id, lr.last_id, lr.unread_ids ORDER BY a.name ASC",
       [req.user.id, postAddr, NODE_ADDR]
     );
     const roList = Array.isArray(req.user.ro_areas) ? req.user.ro_areas.map(x => String(x).toUpperCase()) : ['701.LOCAL'];
     const rows = req.user.is_demo ? q.rows.filter(a => roList.includes(String(a.name).toUpperCase())) : q.rows;
-    res.json(rows);
+    res.json(rows.map(r => { let u = []; try { u = JSON.parse(r.unread_ids || '[]'); } catch (e) {} return Object.assign({}, r, { unread_ids: u, unread_msgs: Number(r.unread_msgs || 0) + u.length }); }));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -366,11 +367,21 @@ app.post('/api/areas/:id/read', authMiddleware, async (req, res) => {
   try {
     const areaId = parseInt(req.params.id, 10);
     const lastId = parseInt(req.body.last_id || '0', 10);
-    await pool.query(
-      'INSERT INTO goldweb_lastread (user_id, echoarea_id, last_id) VALUES ($1, $2, $3) ' +
-      'ON CONFLICT (user_id, echoarea_id) DO UPDATE SET last_id = GREATEST(goldweb_lastread.last_id, EXCLUDED.last_id)',
-      [req.user.id, areaId, lastId]
-    );
+    const hasUnreadArr = Array.isArray(req.body.unread_ids);
+    const unreadJson = hasUnreadArr ? JSON.stringify([...new Set(req.body.unread_ids.map(Number).filter(n => Number.isFinite(n) && n > 0))].slice(-500)) : null;
+    if (hasUnreadArr) {
+      await pool.query(
+        'INSERT INTO goldweb_lastread (user_id, echoarea_id, last_id, unread_ids) VALUES ($1, $2, $3, $4) ' +
+        'ON CONFLICT (user_id, echoarea_id) DO UPDATE SET last_id = GREATEST(goldweb_lastread.last_id, EXCLUDED.last_id), unread_ids = EXCLUDED.unread_ids',
+        [req.user.id, areaId, lastId, unreadJson]
+      );
+    } else {
+      await pool.query(
+        'INSERT INTO goldweb_lastread (user_id, echoarea_id, last_id) VALUES ($1, $2, $3) ' +
+        'ON CONFLICT (user_id, echoarea_id) DO UPDATE SET last_id = GREATEST(goldweb_lastread.last_id, EXCLUDED.last_id)',
+        [req.user.id, areaId, lastId]
+      );
+    }
     const postAddr = getPostAddr(req.user);
     if (postAddr && postAddr !== NODE_ADDR && lastId > 0) {
       await pool.query(
