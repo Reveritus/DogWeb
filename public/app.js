@@ -67,7 +67,37 @@ const FONT_MAP = {
 let globalRwFirst = localStorage.getItem('gw_rw_first') === '1';
 let globalOnlyUnread = localStorage.getItem('gw_only_unread') === '1';
 
+function toggleMobAreaSearch() {
+  const inp = document.getElementById('areaFilter');
+  if (!inp) return;
+  if (document.getElementById('areasView').classList.contains('hidden')) switchTab('areas');
+  const open = inp.classList.toggle('mob-search-open');
+  if (open) { inp.focus(); } else { inp.value = ''; renderAreas(); }
+}
+function toggleShowOutboxFolder() { localStorage.setItem('gw_show_outbox_folder', localStorage.getItem('gw_show_outbox_folder') === '1' ? '0' : '1'); syncSettingsMenuState(); renderAreas(); }
+function toggleShowFiltersFolder() { localStorage.setItem('gw_show_filters', localStorage.getItem('gw_show_filters') === '1' ? '0' : '1'); syncSettingsMenuState(); renderAreas(); }
+function ensureHeaderAndMenuControls() {
+  const sw = document.getElementById('settingsWrap');
+  if (sw && !document.getElementById('btnMobSearch')) {
+    const sb = Object.assign(document.createElement('button'), { id: 'btnMobSearch', type: 'button', title: 'Поиск по эхам', textContent: '🔍', onclick: toggleMobAreaSearch });
+    sw.parentNode.insertBefore(sb, sw);
+  }
+  const sm = document.getElementById('settingsMenu'), ref = document.getElementById('btnMenuRwFirst') || (sm && sm.firstChild);
+  if (sm && !document.getElementById('btnMenuOutboxFolder')) {
+    const ob = Object.assign(document.createElement('button'), { id: 'btnMenuOutboxFolder', type: 'button', textContent: 'Очередь', onclick: toggleShowOutboxFolder });
+    ref && ref.nextSibling ? sm.insertBefore(ob, ref.nextSibling) : sm.appendChild(ob);
+  }
+  if (sm && !document.getElementById('btnMenuFilters')) {
+    const fb = Object.assign(document.createElement('button'), { id: 'btnMenuFilters', type: 'button', textContent: 'Фильтры', onclick: toggleShowFiltersFolder });
+    const obEl = document.getElementById('btnMenuOutboxFolder') || ref;
+    obEl && obEl.nextSibling ? sm.insertBefore(fb, obEl.nextSibling) : sm.appendChild(fb);
+  }
+  const bo = document.getElementById('btnMenuOutboxFolder'); if (bo) { bo.textContent = 'Очередь'; bo.classList.toggle('active', localStorage.getItem('gw_show_outbox_folder') === '1'); }
+  const bf = document.getElementById('btnMenuFilters'); if (bf) bf.classList.toggle('active', localStorage.getItem('gw_show_filters') === '1');
+}
+
 function syncSettingsMenuState() {
+  ensureHeaderAndMenuControls();
   const bUnread = document.getElementById('btnMenuOnlyUnread');
   const bRw = document.getElementById('btnMenuRwFirst');
   const bKl = document.getElementById('btnMenuKludges');
@@ -139,6 +169,13 @@ async function markCurrentSectionRead() {
 
 function toggleSettingsMenu(e) {
   if (e) e.stopPropagation();
+  const subViews = ["aboutView", "helpView", "profileView", "areafixView", "outboxView", "usersView"];
+  const activeSub = subViews.find(id => { const el = document.getElementById(id); return el && !el.classList.contains("hidden"); });
+  if (activeSub) {
+    closeSettingsMenu();
+    switchTab("areas");
+    return;
+  }
   const m = document.getElementById("settingsMenu");
   if (m) { m.classList.toggle("hidden"); if (!m.classList.contains("hidden")) syncSettingsMenuState(); }
 }
@@ -172,7 +209,7 @@ function ensureMobTplSelector() {
   if (!fp || document.getElementById('cfgMobTpl')) return;
   const wrap = document.createElement('div');
   wrap.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid var(--border);';
-  wrap.innerHTML = '<div style="color:var(--cyan);font-size:0.85em;margin-bottom:4px;">Шаблон для телефона (&le;680px):</div><select id="cfgMobTpl" onchange="saveMobTplSetting()" style="margin:0;"><option value="default">Стандартный (с отступами)</option><option value="edge">На весь экран (без боковых полей)</option><option value="oled">OLED Deep Black (на весь экран)</option><option value="compact">OLED Компактный (уплотнённый)</option></select>';
+  wrap.innerHTML = '<div style="color:var(--cyan);font-size:0.85em;margin-bottom:4px;">Мобильный / планшетный шаблон (&le;900px):</div><select id="cfgMobTpl" onchange="saveMobTplSetting()" style="margin:0;"><option value="default">Стандартный (с отступами)</option><option value="edge">На весь экран (без боковых полей)</option><option value="oled">OLED Deep Black (на весь экран)</option><option value="compact">OLED Компактный (уплотнённый)</option></select>';
   fp.appendChild(wrap);
   const sel = document.getElementById('cfgMobTpl');
   if (sel) sel.value = localStorage.getItem('gw_mob_tpl') || 'edge';
@@ -186,8 +223,14 @@ function applyMobTplSetting() {
 }
 function saveMobTplSetting() {
   const sel = document.getElementById('cfgMobTpl');
-  if (sel) localStorage.setItem('gw_mob_tpl', sel.value);
+  if (!sel) return;
+  localStorage.setItem('gw_mob_tpl', sel.value);
   applyMobTplSetting();
+  if (token && currentUser && appIsOnline) {
+    api('/api/me/profile', { method: 'POST', body: JSON.stringify({ settings_json: { mob_tpl: sel.value } }) }).then(r => {
+      if (r && r.user) { currentUser = r.user; localStorage.setItem('gw_user', JSON.stringify(currentUser)); }
+    }).catch(() => {});
+  }
 }
 function toggleFontPanel() {
   ensureMobTplSelector();
@@ -204,6 +247,7 @@ function applyFontSettings() {
   if (document.getElementById('cfgFontFamily')) document.getElementById('cfgFontFamily').value = cfg.family || 'gothic';
   if (document.getElementById('cfgFontSize')) document.getElementById('cfgFontSize').value = cfg.size || '18';
   if (document.getElementById('cfgFontTall')) document.getElementById('cfgFontTall').value = cfg.tall || '1.15';
+  if (typeof applyMobTplSetting === 'function') applyMobTplSetting();
 }
 function saveFontSettings() {
   localStorage.setItem('gw_font_cfg', JSON.stringify({
@@ -211,7 +255,7 @@ function saveFontSettings() {
     size: document.getElementById('cfgFontSize').value,
     tall: document.getElementById('cfgFontTall').value
   }));
-  applyFontSettings(); applyMobTplSetting(); syncSettingsMenuState();
+  applyFontSettings(); ensureHeaderAndMenuControls(); syncSettingsMenuState();
 }
 
 const DB_NAME = 'goldweb_offline_db';
@@ -756,7 +800,7 @@ async function enterApp() {
   const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (' → ' + currentUser.post_ftn_address) : '';
   document.getElementById('userAddr').textContent = currentUser.ftn_address + postInfo;
   if (currentUser.is_admin) document.getElementById('tabUsers').classList.remove('hidden');
-  await updateOutboxBadge();
+  await updateOutboxBadge(); if (!document.getElementById('areasView').classList.contains('hidden')) renderAreas();
   applyServerProfileSettings(currentUser);
   if (appIsOnline) {
     try {
@@ -890,6 +934,13 @@ async function reloadAppPage(hardReset) {
 }
 
 function openAbout() {
+  const av = document.getElementById("aboutView");
+  if (av && !document.getElementById("btnAboutBack")) {
+    const bar = document.createElement("div");
+    bar.className = "toolbar";
+    bar.innerHTML = '<button type="button" id="btnAboutBack" onclick="switchTab(\'areas\')">← Назад</button>';
+    av.insertBefore(bar, av.firstChild);
+  }
   const payload = {
     t: 'R29sZFdlYiB2MS4w',
     s1: 'Rmlkb05ldCBFZGl0b3IgZm9yIGpOb2Rl',
@@ -984,50 +1035,23 @@ async function renderAreas() {
 
   let vHtml = '';
 
-  // 1. Нетмейл (без скобок, Bold только если есть непрочитанные)
   try {
-    const readSet = getReadNetmailSet();
-    const nmTotal = Array.isArray(netmailMsgs) ? netmailMsgs.length : 0;
-    const nmUnread = Array.isArray(netmailMsgs) ? netmailMsgs.filter(m => isIncomingNetmail(m) && !readSet.has(Number(m.id))).length : 0;
-    if ((!filter || 'нетмейл netmail личная почта'.includes(filter)) && (!onlyUnread || nmUnread > 0)) {
-      const nmBold = nmUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;';
-      vHtml += '<div class="area-row" onclick="switchTab(\'netmail\')" style="background:rgba(92,225,230,0.09);border-bottom:1px solid var(--border);">' +
-        '<div><div class="area-name" style="color:var(--gold);' + nmBold + '">Нетмейл</div>' +
-        '<div class="area-desc">Личная почта (Netmail)</div></div>' +
-        '<span class="badge ' + (nmUnread > 0 ? '' : 'zero') + '">' + nmUnread + ' / ' + nmTotal + '</span></div>';
+    const rs = getReadNetmailSet(), nmT = (netmailMsgs || []).length, nmU = (netmailMsgs || []).filter(m => isIncomingNetmail(m) && !rs.has(Number(m.id))).length;
+    vHtml += '<div class="area-row" onclick="switchTab(\'netmail\')" style="background:rgba(92,225,230,0.09);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--gold);' + (nmU ? 'font-weight:bold;' : 'font-weight:normal;') + '">Нетмейл</div><span class="badge ' + (nmU ? '' : 'zero') + '">' + nmU + ' / ' + nmT + '</span></div>';
+    const showF = localStorage.getItem('gw_show_filters') === '1';
+    for (const c of getCrosspostFolders()) {
+      const isMe = c.id === 'cp_default' || String(c.name || '').trim().toUpperCase() === 'МНЕ';
+      if (!isMe && !showF) continue;
+      const l = await getCrosspostMatchesForFolder(c), u = l.filter(isVirtItemUnread).length;
+      vHtml += '<div class="area-row" onclick="openCrosspostArea(\'' + String(c.id).replace(/'/g, "\\'") + '\')" style="background:rgba(92,225,230,0.06);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--cyan);' + (u ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ ' + esc(c.name || 'ПАПКА') + ' ]</div><span class="badge ' + (u ? '' : 'zero') + '">' + (u ? (u + ' / ') : '') + l.length + '</span></div>';
     }
-  } catch (e) {}
-
-  // 2. Кросс-постные папки, [ Отправленные ], [ Черновики ] — Bold только если есть непрочитанные
-  try {
-    for (const cpCfg of getCrosspostFolders()) {
-      const cpList = await getCrosspostMatchesForFolder(cpCfg);
-      const cpUnread = cpList.filter(isVirtItemUnread).length;
-      if (onlyUnread && cpUnread === 0) continue;
-      const safeId = String(cpCfg.id).replace(/'/g, "\\'");
-      const cpBold = cpUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;';
-      vHtml += '<div class="area-row" onclick="openCrosspostArea(\'' + safeId + '\')" style="background:rgba(92,225,230,0.06);border-bottom:1px solid var(--border);">' +
-        '<div><div class="area-name" style="color:var(--cyan);' + cpBold + '">[ ' + esc(cpCfg.name || 'ПАПКА') + ' ]</div>' +
-        '<div class="area-desc">Кросс-постная папка по фильтрам</div></div>' +
-        '<span class="badge ' + (cpUnread > 0 ? '' : 'zero') + '">' + (cpUnread > 0 ? (cpUnread + ' / ') : '') + cpList.length + '</span></div>';
-    }
-
-    const sntList = getAllSentSafe();
-    const sntUnread = sntList.filter(isVirtItemUnread).length;
-    if (!onlyUnread || sntUnread > 0) {
-      const sntBold = sntUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;';
-      vHtml += '<div class="area-row" onclick="openSentArea()" style="background:rgba(110,222,138,0.05);border-bottom:1px solid var(--border);">' +
-        '<div><div class="area-name" style="color:var(--green,#6ede8a);' + sntBold + '">[ Отправленные ]</div>' +
-        '<div class="area-desc">Ваши отправленные сообщения (эхи и Netmail)</div></div>' +
-        '<span class="badge ' + (sntUnread > 0 ? '' : 'zero') + '">' + sntList.length + '</span></div>';
-    }
-
+    const snt = getAllSentSafe(), sU = snt.filter(isVirtItemUnread).length;
+    vHtml += '<div class="area-row" onclick="openSentArea()" style="background:rgba(110,222,138,0.05);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--green,#6ede8a);' + (sU ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Отправленные ]</div><span class="badge ' + (sU ? '' : 'zero') + '">' + snt.length + '</span></div>';
     const drfs = getAllDraftsSafe();
-    if (drfs.length > 0) {
-      vHtml += '<div class="area-row" onclick="openDraftsArea()" style="background:rgba(245,203,92,0.06);border-bottom:1px solid var(--border);">' +
-        '<div><div class="area-name" style="color:var(--gold);font-weight:bold;">[ Черновики ]</div>' +
-        '<div class="area-desc">Неотправленные сообщения и ответы</div></div>' +
-        '<span class="badge">' + drfs.length + '</span></div>';
+    vHtml += '<div class="area-row" onclick="openDraftsArea()" style="background:rgba(245,203,92,0.06);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--gold);' + (drfs.length ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Черновики ]</div><span class="badge ' + (drfs.length ? '' : 'zero') + '">' + drfs.length + '</span></div>';
+    const obx = await idbGetAll('outbox');
+    if (localStorage.getItem('gw_show_outbox_folder') === '1' || obx.length > 0) {
+      vHtml += '<div class="area-row" onclick="switchTab(\'outbox\')" style="background:rgba(255,107,107,0.08);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--red,#ff6b6b);' + (obx.length ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Очередь ]</div><span class="badge ' + (obx.length ? '' : 'zero') + '">' + obx.length + '</span></div>';
     }
   } catch (e) {}
 
@@ -1579,6 +1603,7 @@ function applyServerProfileSettings(u) {
   if (s.msg_tpl && typeof s.msg_tpl === 'object') localStorage.setItem('gw_msg_tpl_' + uid, JSON.stringify(s.msg_tpl));
   if (Array.isArray(s.cp_folders) && s.cp_folders.length) localStorage.setItem('gw_cp_folders_' + uid, JSON.stringify(s.cp_folders));
   if (s.echo_names && typeof s.echo_names === 'object') localStorage.setItem('gw_echo_names_' + uid, JSON.stringify(s.echo_names));
+  if (typeof s.mob_tpl === 'string' && s.mob_tpl) { localStorage.setItem('gw_mob_tpl', s.mob_tpl); if (typeof applyMobTplSetting === 'function') applyMobTplSetting(); }
 }
 
 
@@ -2797,14 +2822,14 @@ document.addEventListener('keydown', e => {
     else if (e.code === 'KeyR') { e.preventDefault(); replyCurrent(); }
     else if (e.code === 'KeyK') { e.preventDefault(); toggleKludges(); }
     else if (e.key === 'Escape') { e.preventDefault(); backFromRead(); }
-  } else if (!document.getElementById('netmailView').classList.contains('hidden')) { if (e.key === 'Escape') { e.preventDefault(); switchTab('areas'); } }
+  } else if (["netmailView", "aboutView", "helpView", "profileView", "areafixView", "outboxView", "usersView"].some(id => { const el = document.getElementById(id); return el && !el.classList.contains("hidden"); })) { if (e.key === 'Escape') { e.preventDefault(); switchTab('areas'); } }
   else if (!document.getElementById('areaMsgsView').classList.contains('hidden')) {
     if (e.key === 'Insert' || e.code === 'KeyW') { e.preventDefault(); openComposer('echo'); }
     else if (e.key === 'Escape') { e.preventDefault(); switchTab('areas'); }
   }
 });
 
-(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796475606183').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
+(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796501879871').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
@@ -2833,6 +2858,8 @@ document.addEventListener('keydown', e => {
       switchTab("areas");
     } else if (!document.getElementById("composeView").classList.contains("hidden") && dx < 0) {
       cancelCompose();
+    } else if (dx < 0 && ["aboutView", "helpView", "profileView", "netmailView", "areafixView", "outboxView", "usersView"].some(id => { const el = document.getElementById(id); return el && !el.classList.contains("hidden"); })) {
+      switchTab("areas");
     }
   }, { passive: true });
 })();
@@ -2957,7 +2984,8 @@ async function saveProfile() {
       aliases: aliasesStr,
       msg_tpl: msgTplObj,
       cp_folders: cpFoldersArr,
-      echo_names: profCustomNames
+      echo_names: profCustomNames,
+      mob_tpl: localStorage.getItem('gw_mob_tpl') || 'edge'
     };
     const r = await api("/api/me/profile", {
       method: "POST",
@@ -2979,3 +3007,41 @@ async function saveProfile() {
     showToast("Профиль, папки и настройки сохранены в базе");
   } catch (e) { showToast(e.message, true); }
 }
+
+
+(function gwAutoLandscapeFullscreen() {
+  const isMobLandscape = () => {
+    const shortSide = Math.min(window.innerWidth, window.innerHeight);
+    return window.innerWidth > window.innerHeight && shortSide <= 520 && window.matchMedia("(pointer: coarse)").matches;
+  };
+  const syncFsBtn = () => {
+    const sm = document.getElementById("settingsMenu");
+    if (!sm) return;
+    let btn = document.getElementById("btnMenuExitFs");
+    if (!btn) {
+      btn = Object.assign(document.createElement("button"), {
+        id: "btnMenuExitFs", type: "button", textContent: "Обычный экран",
+        onclick: () => { closeSettingsMenu(); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
+      });
+      btn.style.cssText = "text-align:left;width:100%;margin:0;color:var(--cyan);";
+      sm.insertBefore(btn, sm.firstChild);
+    }
+    btn.classList.toggle("hidden", !document.fullscreenElement);
+  };
+  const tryFs = () => {
+    if (document.body.classList.contains("mob-tpl-default")) return;
+    if (isMobLandscape() && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
+  };
+  const checkExit = () => {
+    syncFsBtn();
+    if (window.innerHeight > window.innerWidth && document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  };
+  document.addEventListener("pointerdown", tryFs, { passive: true });
+  document.addEventListener("fullscreenchange", syncFsBtn);
+  window.addEventListener("orientationchange", () => setTimeout(checkExit, 150));
+  window.addEventListener("resize", checkExit);
+})();
