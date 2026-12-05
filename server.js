@@ -249,6 +249,7 @@ async function initDb() {
   await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS post_ftn_address VARCHAR(64);");
   await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;");
   await pool.query(`ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS ro_areas TEXT DEFAULT '["701.LOCAL"]';`);
+  await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS settings_json JSONB DEFAULT '{}'::jsonb;");
   await pool.query(
     'CREATE TABLE IF NOT EXISTS goldweb_lastread (' +
     'user_id INTEGER NOT NULL REFERENCES goldweb_users(id) ON DELETE CASCADE,' +
@@ -321,7 +322,7 @@ app.get("/api/areas", authMiddleware, async (req, res) => {
   try {
     const postAddr = getPostAddr(req.user);
     const q = await pool.query(
-      "SELECT a.id, a.name, a.description, a.grp, a.wlevel, COALESCE(lr.last_id, 0) AS last_read_id, COUNT(m.id)::int AS total_msgs, COUNT(m.id) FILTER (WHERE m.id > COALESCE(lr.last_id, 0))::int AS unread_msgs, MAX(m.id) AS max_id, " +
+      "SELECT a.id, a.name, a.description, a.grp, a.wlevel, COALESCE(lr.last_id, 0) AS last_read_id, COUNT(m.id)::int AS total_msgs, COUNT(m.id) FILTER (WHERE m.id > COALESCE(lr.last_id, 0))::int AS unread_msgs, MAX(m.id) AS max_id, MAX(m.date) AS last_msg_date, " +
       "CASE WHEN $2 = $3 THEN TRUE ELSE EXISTS(SELECT 1 FROM subscription s JOIN links l ON l.id = s.link_id WHERE s.echoarea_id = a.id AND l.ftn_address = $2) END AS can_write " +
       "FROM echoarea a LEFT JOIN echomail m ON m.echoarea_id = a.id LEFT JOIN goldweb_lastread lr ON lr.echoarea_id = a.id AND lr.user_id = $1 GROUP BY a.id, lr.last_id ORDER BY a.name ASC",
       [req.user.id, postAddr, NODE_ADDR]
@@ -387,6 +388,7 @@ app.post('/api/areas/:id/read', authMiddleware, async (req, res) => {
 app.post('/api/areas/:id/messages', authMiddleware, async (req, res) => {
   try {
     const areaId = parseInt(req.params.id, 10);
+    if (!Number.isFinite(areaId) || areaId <= 0) return res.status(400).json({ error: 'Некорректный ID эхоконференции' });
     const areaQ = await pool.query('SELECT name FROM echoarea WHERE id = $1', [areaId]);
     const areaRow = areaQ.rows.at(0);
     if (!areaRow) return res.status(404).json({ error: 'Эхоконференция не найдена' });
@@ -420,7 +422,8 @@ replyToMsgid ? ('\x01REPLY: ' + replyToMsgid) : null,
 ].filter(Boolean).join('\r');
 const tearline = String(req.body.tearline || 'GoldWeb/jNode').trim();
 const userOrigin = String(req.body.origin || req.user.origin || req.user.ftn_name).replace(/\s*\(\d+:\d+\/\d+(?:\.\d+)?\)\s*$/, '').trim();
-const fullText = kludges + '\r' + bodyText + '\r--- ' + tearline + '\r * Origin: ' + userOrigin + ' (' + postAddr + ')\r';
+const cleanBody = String(bodyText || '').replace(/[\r\n]+$/, '');
+const fullText = kludges + '\r' + cleanBody + '\r\r--- ' + tearline + '\r * Origin: ' + userOrigin + ' (' + postAddr + ')\r';
 const pktBuf = buildPktBuffer({
 fromAddr: postAddr,
 toAddr: NODE_ADDR,
@@ -440,21 +443,38 @@ res.status(500).json({ error: e.message });
 
 app.get('/api/sent', authMiddleware, async (req, res) => {
   try {
-    const addrs = [req.user.ftn_address, getPostAddr(req.user)].filter(Boolean).map(a => String(a).trim());
+    const rawAddrs = [req.user.ftn_address, getPostAddr(req.user)];
+    if (req.user.is_admin) rawAddrs.push(NODE_ADDR, NODE_ADDR + '.0');
+    const addrs = [...new Set(rawAddrs.filter(Boolean).map(a => String(a).trim()))];
     const ftnName = String(req.user.ftn_name || '').trim();
-    const q = await pool.query(
-      "SELECT m.id, m.echoarea_id, a.name AS area_name, m.from_name, m.to_name, TRIM(m.from_ftn_addr) AS from_ftn_addr, m.date, m.subject, m.message, m.msgid " +
+
+    const qEcho = await pool.query(
+      "SELECT m.id, 'echo' AS mode, m.echoarea_id, a.name AS area_name, m.from_name, m.to_name, TRIM(m.from_ftn_addr) AS from_ftn_addr, '' AS to_address, m.date, m.subject, m.message, m.msgid " +
       "FROM echomail m JOIN echoarea a ON a.id = m.echoarea_id " +
       "WHERE TRIM(m.from_ftn_addr) = ANY($1) OR LOWER(TRIM(m.from_name)) = LOWER($2) " +
-      "ORDER BY m.id DESC LIMIT 300",
+      "ORDER BY m.date DESC LIMIT 250",
       [addrs, ftnName]
     );
-    res.json(q.rows.map(r => Object.assign({}, r, {
-      from_name: fixFidoMojibake(r.from_name),
-      to_name: fixFidoMojibake(r.to_name),
-      subject: fixFidoMojibake(r.subject),
-      message: fixFidoMojibake(r.message)
-    })));
+
+    const qNm = await pool.query(
+      "SELECT id, 'netmail' AS mode, 0 AS echoarea_id, 'NETMAIL' AS area_name, from_name, to_name, TRIM(from_address) AS from_ftn_addr, TRIM(to_address) AS to_address, date, subject, text AS message, '' AS msgid " +
+      "FROM netmail " +
+      "WHERE TRIM(from_address) = ANY($1) OR LOWER(TRIM(from_name)) = LOWER($2) " +
+      "ORDER BY date DESC LIMIT 150",
+      [addrs, ftnName]
+    );
+
+    const combined = [...qEcho.rows, ...qNm.rows]
+      .map(r => { let d = Number(r.date || 0); if (d > 0 && d < 1e12) d *= 1000; return Object.assign({}, r, { date: d }); }).sort((a, b) => Number(b.date || 0) - Number(a.date || 0))
+      .slice(0, 300)
+      .map(r => Object.assign({}, r, {
+        from_name: fixFidoMojibake(r.from_name),
+        to_name: fixFidoMojibake(r.to_name),
+        subject: fixFidoMojibake(r.subject),
+        message: fixFidoMojibake(r.message)
+      }));
+
+    res.json(combined);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -492,16 +512,18 @@ const dest = parseFtn(toAddr);
 const linkQ = await pool.query('SELECT pkt_password FROM links WHERE ftn_address = $1', [postAddr]);
 const pktPassword = (linkQ.rows.at(0) && linkQ.rows.at(0).pkt_password) || '';
 const msgSerial = crypto.randomBytes(4).toString('hex');
+const msgid = postAddr + ' ' + msgSerial;
 const kludges = [
 '\x01INTL ' + dest.zone + ':' + dest.net + '/' + dest.node + ' ' + orig.zone + ':' + orig.net + '/' + orig.node,
 orig.point ? ('\x01FMPT ' + orig.point) : null,
 dest.point ? ('\x01TOPT ' + dest.point) : null,
-'\x01MSGID: ' + postAddr + ' ' + msgSerial,
+'\x01MSGID: ' + msgid,
 '\x01CHRS: CP866 2',
 '\x01PID: GoldWeb 1.0'
 ].filter(Boolean).join('\r');
 const tearline = String(req.body.tearline || 'GoldWeb/jNode').trim();
-const fullText = kludges + '\r' + bodyText + '\r--- ' + tearline + '\r';
+const cleanNmBody = String(bodyText || '').replace(/[\r\n]+$/, '');
+const fullText = kludges + '\r' + cleanNmBody + '\r\r--- ' + tearline + '\r';
 const pktBuf = buildPktBuffer({
 fromAddr: postAddr,
 toAddr: NODE_ADDR,
@@ -513,7 +535,7 @@ pktPassword: pktPassword,
 attr: 0x0001
 });
 const pktFile = writePktToInbound(pktBuf);
-res.json({ ok: true, pkt: pktFile });
+res.json({ ok: true, pkt: pktFile, msgid: msgid });
 } catch (e) {
 res.status(500).json({ error: e.message });
 }
@@ -622,9 +644,21 @@ app.post('/api/me/profile', authMiddleware, async (req, res) => {
   try {
     const ftnName = String(req.body.ftn_name || req.user.ftn_name).trim().slice(0, 35);
     const origin = String(req.body.origin || req.user.origin).trim().slice(0, 120);
-    const modAreas = (!req.user.is_demo && Array.isArray(req.body.mod_areas)) ? req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean) : [];
-    await pool.query('UPDATE goldweb_users SET ftn_name = $1, origin = $2, mod_areas = $3 WHERE id = $4', [ftnName, origin, JSON.stringify(modAreas), req.user.id]);
-    Object.assign(req.user, { ftn_name: ftnName, origin, mod_areas: modAreas });
+    let modAreas = (!req.user.is_demo && Array.isArray(req.body.mod_areas)) ? [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))] : [];
+    if (modAreas.length) {
+      const rwQ = await pool.query("SELECT UPPER(name) AS name FROM echoarea WHERE COALESCE(wlevel, 0) <= $1", [Number(req.user.level || 0)]);
+      const rwSet = new Set(rwQ.rows.map(r => r.name));
+      modAreas = modAreas.filter(x => rwSet.has(x));
+    }
+    const prevSettings = (req.user.settings_json && typeof req.user.settings_json === 'object') ? req.user.settings_json : {};
+    const nextSettings = (req.body.settings_json && typeof req.body.settings_json === 'object')
+      ? Object.assign({}, prevSettings, req.body.settings_json)
+      : prevSettings;
+    await pool.query(
+      'UPDATE goldweb_users SET ftn_name = $1, origin = $2, mod_areas = $3, settings_json = $4::jsonb WHERE id = $5',
+      [ftnName, origin, JSON.stringify(modAreas), JSON.stringify(nextSettings), req.user.id]
+    );
+    Object.assign(req.user, { ftn_name: ftnName, origin, mod_areas: modAreas, settings_json: nextSettings });
     for (const [k, v] of sessions.entries()) { if (v.id === req.user.id) sessions.set(k, req.user); }
     if (typeof saveSessions === 'function') saveSessions();
     writeAudit(req.user, 'UPDATE_PROFILE', 'name=' + ftnName + ' mod_areas=' + modAreas.length);
