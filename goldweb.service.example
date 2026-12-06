@@ -1,0 +1,16 @@
+[Unit]
+Description=GoldWeb Fidonet PWA Editor
+After=network.target postgresql.service jnode.service
+
+[Service]
+CPUQuota=50%
+Type=simple
+User=YOUR_USER
+Group=YOUR_USER
+WorkingDirectory=/home/YOUR_USER/goldweb
+ExecStart=/usr/bin/node /home/YOUR_USER/goldweb/server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
