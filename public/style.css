@@ -419,7 +419,7 @@ header, main, footer {
     padding: 5px 8px !important;
     line-height: 1.2 !important;
   }
-  @media (orientation: portrait) { body:not(.mob-tpl-default) #settingsMenu { overflow: visible !important; } }
+  
   body:not(.mob-tpl-default) #aboutSubmenu {
     position: absolute !important;
     right: calc(100% + 4px) !important;
@@ -492,3 +492,79 @@ body.mob-tpl-oled .faq-zebra-item:nth-child(even), body.mob-tpl-compact .faq-zeb
 .msg-inline-img-wrap { margin: 6px 0; }
 .msg-inline-img { display: block; max-width: 100%; max-height: 360px; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid var(--border, #2c3e75); background: #050814; }
 @media (max-width: 680px) { .msg-inline-img { max-height: 240px; } }
+
+/* Режимы разделения экрана: списки слева/сверху, письмо справа/снизу */
+#splitResizer { display: none; background: var(--border, #2c3e75); transition: background 0.15s; z-index: 20; flex-shrink: 0; }
+#splitResizer:hover, #splitResizer.dragging { background: var(--gold, #f5cb5c); }
+body.split-v main, body.split-h main {
+  display: flex !important; max-width: 100% !important; width: 100% !important;
+  height: calc(100vh - 84px) !important; height: calc(100dvh - 84px) !important;
+  padding: 0 !important; margin: 0 !important; overflow: hidden !important;
+}
+body.split-v main { flex-direction: row !important; }
+body.split-h main { flex-direction: column !important; }
+body.split-v #splitLeftPane, body.split-h #splitLeftPane {
+  overflow-y: auto !important; padding: 8px !important; flex-shrink: 0;
+}
+body.split-v #splitLeftPane { width: var(--split-size, 38%); height: 100%; }
+body.split-h #splitLeftPane { height: var(--split-size, 40%); width: 100%; }
+body.split-v #splitResizer { display: block; width: 6px; height: 100%; cursor: col-resize; touch-action: none; }
+body.split-h #splitResizer { display: block; height: 6px; width: 100%; cursor: row-resize; touch-action: none; }
+body.split-v #splitRightPane, body.split-h #splitRightPane {
+  flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto !important; padding: 8px !important;
+}
+
+/* Масштабирование бейджей в узкой левой панели и компактная шапка письма */
+body.split-v #splitLeftPane .badge {
+  font-size: calc(var(--gw-size) * 0.78 * var(--badge-scale, 1)) !important;
+  padding: calc(2px * var(--badge-scale, 1)) calc(6px * var(--badge-scale, 1)) !important;
+  line-height: 1.15 !important;
+  transition: font-size 0.05s linear, padding 0.05s linear;
+}
+#msgContent .msg-header, .msg-header {
+  padding: 3px 8px !important;
+  line-height: 1.28 !important;
+}
+#msgContent .msg-header > div {
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1.28 !important;
+}
+
+/* Скролл главного меню настроек на всех экранах */
+#settingsMenu:not(.hidden) {
+  max-height: calc(100vh - 54px) !important;
+  max-height: calc(100dvh - 54px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Звёзды в шапке: 5 внизу справа на десктопе, 1 крупная вверху справа на мобильном */
+.mob-star-top { display: none; }
+.desk-star-bottom { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; line-height: 1; }
+@media (max-width: 900px), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) .desk-star-bottom { display: none !important; }
+  body:not(.mob-tpl-default) .mob-star-top {
+    display: inline-block !important; background: transparent !important; border: none !important;
+    padding: 0 2px !important; margin: 0 0 0 auto !important; font-size: 24px !important; line-height: 1 !important; cursor: pointer;
+  }
+}
+/* Синхронизация шрифта меню с --gw-size только на десктопе */
+@media (min-width: 901px) and (pointer: fine), (min-width: 1367px) {
+  #settingsMenu, #aboutSubmenu, #layoutSubmenu {
+    min-width: max-content !important;
+  }
+  #settingsMenu button,
+  #settingsMenu select,
+  #settingsMenu span,
+  #aboutSubmenu button,
+  #layoutSubmenu button {
+    font-size: var(--gw-size) !important;
+  }
+}
+
+/* Тонкий скроллбар меню (вдвое уже основного) */
+#settingsMenu { scrollbar-width: thin; }
+#settingsMenu::-webkit-scrollbar { width: 4px; height: 4px; }
+#settingsMenu::-webkit-scrollbar-thumb { border-width: 0; border-radius: 2px; }
