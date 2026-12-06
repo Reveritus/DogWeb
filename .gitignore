@@ -4,3 +4,4 @@ node_modules/
 part_*
 goldweb.log
 sessions.json
+goldweb.service
