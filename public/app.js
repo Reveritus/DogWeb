@@ -1036,32 +1036,7 @@ async function reloadAppPage(hardReset) {
   window.location.reload();
 }
 
-function openAbout() {
-  const av = document.getElementById("aboutView");
-  if (av && !document.getElementById("btnAboutBack")) {
-    const bar = document.createElement("div");
-    bar.className = "toolbar";
-    bar.innerHTML = '<button type="button" id="btnAboutBack" onclick="switchTab(\'areas\')">← Назад</button>';
-    av.insertBefore(bar, av.firstChild);
-  }
-  const payload = {
-    t: 'R29sZFdlYiB2MS4w',
-    s1: 'Rmlkb05ldCBFZGl0b3IgZm9yIGpOb2Rl',
-    s2: '0YHQsNC80YvQuSDQsdGL0YHRgtGA0YvQuSDQvNGD0LvRjNGC0LjQv9C70LDRgtGE0L7RgNC80LXQvdC90YvQuSBGaWRvLdGA0LXQtNCw0LrRgtC+0YAg0LIg0LzQuNGA0LU=',
-    s3: 'V2luZG93cywgTGludXgsIE1hY09TLCBBbmRyb2lkLCBpT1MuLi4gRmlkbyDQuNC3INC60LDQttC00L7Qs9C+INGD0YLRjtCz0LAh',
-    c: 'Q29weXJpZ2h0IChjKSAyMDI2IDI6NTAvNzAw',
-    l1: '0K3RgtC+INGB0LLQvtCx0L7QtNC90L7QtSDQv9GA0L7Qs9GA0LDQvNC80L3QvtC1INC+0LHQtdGB0L/QtdGH0LXQvdC40LU6INCy0Ysg0LzQvtC20LXRgtC1INGA0LDRgdC/0YDQvtGB0YLRgNCw0L3Rj9GC0Ywg0Lgg0LjQt9C80LXQvdGP0YLRjCDQtdCz0L4g0L3QsCDRg9GB0LvQvtCy0LjRj9GFINCh0YLQsNC90LTQsNGA0YLQvdC+0Lkg0L7QsdGJ0LXRgdGC0LLQtdC90L3QvtC5INC70LjRhtC10L3Qt9C40Lgg0JDRhNGE0LXRgNC+IEdOVSAoR05VIEFHUEwpINCy0LXRgNGB0LjQuCAzINC40LvQuCDQsdC+0LvQtdC1INC/0L7Qt9C00L3QtdC5Lg==',
-    l2: '0J/RgNC+0LPRgNCw0LzQvNCwINGA0LDRgdC/0YDQvtGB0YLRgNCw0L3Rj9C10YLRgdGPINCyINC90LDQtNC10LbQtNC1LCDRh9GC0L4g0L7QvdCwINCx0YPQtNC10YIg0L/QvtC70LXQt9C90L7QuSwg0L3QviDQkdCV0Jcg0JrQkNCa0JjQpS3Qm9CY0JHQniDQk9CQ0KDQkNCd0KLQmNCZLg==',
-    src: '0JjRgdGF0L7QtNC90YvQuSDQutC+0LQ6',
-    l3: '0KLQtdC60YHRgiDQu9C40YbQtdC90LfQuNC4IEdOVSBBR1BMdjM='
-  };
-  const setTxt = (id, b64) => { const el = document.getElementById(id); if (el) el.textContent = b64DecodeUtf8(b64); };
-  setTxt('aboutTitle', payload.t); setTxt('aboutSub1', payload.s1);
-  setTxt('aboutSub2', payload.s2); setTxt('aboutSub3', payload.s3);
-  setTxt('aboutCopy', payload.c); setTxt('aboutLic1', payload.l1);
-  setTxt('aboutLic2', payload.l2); setTxt('aboutSrcLbl', payload.src);
-  setTxt('aboutLicLink', payload.l3);
-}
+function openAbout() {}
 
 async function openLicenseModal() {
   const modal = document.getElementById('licenseModal'), box = document.getElementById('licenseTextBox');
@@ -1302,7 +1277,7 @@ function renderAreaMsgs() {
   const fmtMsg = (m, idx, indent) => {
     const unread = (currentArea && currentArea.is_virtual) ? isVirtualMsgUnread(m) : isEchoMsgUnread(m, lr, fSet);
     const dt = m.date ? new Date(Number(m.date)).toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
-    const tag = m.is_pending ? '[⏳ Ожидает тоссинга] ' : '';
+    const tag = m.is_pending ? '<span style="color:var(--gold,#f5cb5c);font-weight:normal;">⏳ Тоссинг </span>' : '';
     const realAreaName = m.area_name || (m.echoarea_id ? (areas.find(a => Number(a.id) === Number(m.echoarea_id))?.name || '') : '');
     const isSentNm = Boolean(currentArea && currentArea.id === 'sent' && (m.mode === 'netmail' || String(realAreaName).toUpperCase() === 'NETMAIL'));
     const subjColorStyle = isSentNm ? ' style="color:#ff8fab;"' : '';
@@ -2973,7 +2948,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796558390496').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
+(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796607143000').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
@@ -3275,6 +3250,7 @@ async function runGlobalSearch() {
   if (document.getElementById("srchS_draft")?.checked) getAllDraftsSafe().forEach(d => pool.push({ id: d.draft_id, area_name: "ЧЕРНОВИК", from_name: currentUser?.ftn_name || "", to_name: d.to_name, subject: d.subject, message: (d.greet || "") + "\n" + (d.text || ""), date: d.updated_at, _src: "draft" }));
   if (document.getElementById("srchS_del")?.checked) { try { JSON.parse(localStorage.getItem("gw_trash_" + (currentUser ? currentUser.id : 0)) || "[]").forEach(d => pool.push({ id: d.draft_id, area_name: "УДАЛЁННОЕ", from_name: currentUser?.ftn_name || "", to_name: d.to_name, subject: d.subject, message: (d.greet || "") + "\n" + (d.text || ""), date: d.deleted_at || d.updated_at, _src: "trash" })); } catch (e) {} }
   const logic = document.getElementById("srchAdvLogic")?.value || "AND", fF = document.getElementById("srchF_from")?.checked, fT = document.getElementById("srchF_to")?.checked, fS = document.getElementById("srchF_subj")?.checked, fB = document.getElementById("srchF_body")?.checked;
+  const onlySt = Boolean(document.getElementById('srchOnlyStarred')?.checked), minSt = Number(document.getElementById('srchMaxStars')?.value || 5);
   srchResultsCache = pool.filter(it => (!onlySt || (getMsgStars(it) > 0 && getMsgStars(it) <= minSt)) && (!advRules.length || (logic === "AND" ? advRules.every(r => matchCpRule(it, r)) : advRules.some(r => matchCpRule(it, r)))) && (!q || [fF ? it.from_name : "", fT ? it.to_name : "", fS ? it.subject : "", fB ? getSearchableBody(it.message || it.text, document.getElementById("srchS_footer")?.checked) : ""].filter(Boolean).join("\n").toLowerCase().includes(q))).sort((a, b) => Number(b.date || 0) - Number(a.date || 0));
   resBox.innerHTML = srchResultsCache.length ? srchResultsCache.map((m, i) => '<div class="msg-row" onclick="openSearchResult(' + i + ')"><div style="overflow:hidden;text-overflow:ellipsis;flex:1;"><div class="msg-subj">' + esc(m.subject || "(без темы)") + ' <span style="color:var(--cyan);font-size:0.85em;">[' + esc(m.area_name || "") + ']</span></div><div class="area-desc">' + esc(m.from_name || "") + ' → ' + esc(m.to_name || "") + '</div></div><div class="area-desc">' + (m.date ? new Date(Number(m.date)).toLocaleString("ru-RU", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "") + '</div></div>').join("") : '<div style="padding:12px;color:var(--muted);">Ничего не найдено.</div>';
 }

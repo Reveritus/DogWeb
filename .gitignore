@@ -5,3 +5,6 @@ part_*
 goldweb.log
 sessions.json
 goldweb.service
+
+jnode_watchdog.sh
+watchdog.log
