@@ -657,7 +657,10 @@ app.post('/api/me/profile', authMiddleware, async (req, res) => {
     const origin = String(req.body.origin || req.user.origin).trim().slice(0, 120);
     let modAreas = (!req.user.is_demo && Array.isArray(req.body.mod_areas)) ? [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))] : [];
     if (modAreas.length) {
-      const rwQ = await pool.query("SELECT UPPER(name) AS name FROM echoarea WHERE COALESCE(wlevel, 0) <= $1", [Number(req.user.level || 0)]);
+      const postAddr = getPostAddr(req.user);
+      const rwQ = postAddr === NODE_ADDR
+        ? await pool.query("SELECT UPPER(name) AS name FROM echoarea")
+        : await pool.query("SELECT UPPER(a.name) AS name FROM echoarea a JOIN links l ON l.ftn_address = $1 JOIN subscription s ON s.echoarea_id = a.id AND s.link_id = l.id WHERE COALESCE(a.wlevel, 0) <= COALESCE((SELECT value::int FROM linkoptions WHERE link_id = l.id AND name = 'level'), 0)", [postAddr]);
       const rwSet = new Set(rwQ.rows.map(r => r.name));
       modAreas = modAreas.filter(x => rwSet.has(x));
     }
