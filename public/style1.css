@@ -1,0 +1,1305 @@
+/* Copyright (c) 2026 2:50/700
+   SPDX-License-Identifier: AGPL-3.0-or-later */
+
+:root {
+  --bg: #0a1124; --panel: #121c38; --header: #1c2b54; --border: #2c3e75;
+  --text: #d8e2ff; --muted: #7f94cc; --gold: #f5cb5c; --cyan: #5ce1e6;
+  --green: #6ede8a; --red: #ff6b6b; --quote: #8ecae6; --kludge: #6c757d;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font-family: "JetBrains Mono", Consolas, monospace; font-size: 14px; line-height: 1.45;
+  display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden;
+}
+header {
+  background: var(--header); border-bottom: 1px solid var(--border);
+  padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.brand { font-weight: bold; color: var(--gold); }
+.nav-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+button {
+  background: #1e2f5e; color: var(--text); border: 1px solid var(--border);
+  padding: 6px 12px; border-radius: 4px; font-family: inherit; font-size: 13px; cursor: pointer;
+}
+button:hover { background: #294080; border-color: var(--cyan); }
+button.active { background: var(--gold); color: #0a1124; font-weight: bold; border-color: var(--gold); }
+button.primary { background: #2364aa; border-color: var(--cyan); color: #fff; font-weight: bold; }
+.status-pill { font-size: 12px; padding: 3px 8px; border-radius: 12px; background: #0d1b3e; border: 1px solid var(--border); }
+.online { color: var(--green); } .offline { color: var(--red); }
+main { flex: 1; overflow-y: auto; padding: 10px 14px; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-bottom: 10px; }
+.area-row, .msg-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 10px; border-bottom: 1px solid #1b284d; cursor: pointer; gap: 10px;
+}
+.area-row:hover, .msg-row:hover { background: #19264d; }
+.area-name { color: var(--gold); font-weight: bold; }
+.area-desc { color: var(--muted); font-size: 12px; }
+.badge { background: var(--gold); color: #0a1124; font-weight: bold; padding: 2px 7px; border-radius: 10px; font-size: 12px; }
+.badge.zero { background: #1e2d57; color: var(--muted); font-weight: normal; }
+.msg-unread .msg-subj { color: var(--gold); font-weight: bold; }
+.msg-header { background: #152142; border: 1px solid var(--border); padding: 10px; border-radius: 4px; margin-bottom: 10px; font-size: 13px; }
+.lbl { color: var(--cyan); display: inline-block; width: 65px; }
+.msg-body { white-space: pre-wrap; word-break: break-word; background: #080e1f; border: 1px solid #1d2b52; padding: 12px; border-radius: 4px; }
+.line-quote { color: var(--quote); } .line-kludge { color: var(--kludge); font-size: 12px; } .line-origin { color: var(--green); }
+.hidden { display: none !important; }
+input, textarea, select {
+  width: 100%; background: #080e1f; color: var(--text); border: 1px solid var(--border);
+  padding: 8px; border-radius: 4px; font-family: inherit; font-size: 14px; margin-bottom: 8px;
+}
+.toolbar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+footer {
+  background: var(--header); border-top: 1px solid var(--border); padding: 5px 12px;
+  font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap;
+}
+#loginView { max-width: 380px; margin: 60px auto; }
+
+:root {
+  --gw-font: "Share Tech Mono", "PT Mono", monospace;
+  --gw-size: 18px;
+  --gw-tall: 1.15;
+}
+body, input, textarea, select, button, pre, .msg-body, .msg-subj, .area-name {
+  font-family: var(--gw-font) !important;
+  font-size: var(--gw-size) !important;
+}
+.msg-body, textarea {
+  line-height: calc(1.38 * var(--gw-tall)) !important;
+}
+.area-desc, .msg-header, header, footer {
+  font-size: calc(var(--gw-size) * 0.85) !important;
+}
+
+
+
+/* Стили квотирования и блоков цитат */
+.line-quote-1 { color: #f5cb5c !important; }
+.line-quote-2 { color: #c99c2c !important; }
+.line-quote-3 { color: #9e771b !important; }
+
+#quoteBlocksBox {
+  border: 1px solid var(--border, #2c3e75);
+  border-radius: 4px;
+  background: #080e1f;
+  margin-bottom: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.q-block {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  white-space: pre-wrap;
+  word-break: break-word;
+  transition: transform 0.18s ease, opacity 0.18s ease, background 0.15s;
+  user-select: none;
+}
+.q-block:last-child { border-bottom: none; }
+.q-block:hover { background: rgba(255, 255, 255, 0.04); }
+.q-block-greet { color: var(--cyan, #5ce1e6); }
+.q-block-origin { color: var(--green, #6ede8a); }
+.q-block-del {
+  background: transparent;
+  border: 1px solid rgba(255, 107, 107, 0.4);
+  color: var(--red, #ff6b6b);
+  padding: 1px 6px;
+  font-size: 12px !important;
+  border-radius: 3px;
+  cursor: pointer;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+.q-block:hover .q-block-del { opacity: 1; background: rgba(255, 107, 107, 0.15); }
+
+@media (hover: none), (pointer: coarse), (max-width: 768px) {
+  .q-block-del { display: none !important; }
+}
+
+
+.q-item-wrap {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+}
+.q-item-wrap:last-child { border-bottom: none; }
+.q-item-wrap .q-block { border-bottom: none; cursor: pointer; }
+.q-reply-saved {
+  padding: 6px 12px 8px 14px;
+  color: var(--text, #d8e2ff);
+  background: rgba(92, 225, 230, 0.06);
+  border-top: 1px dashed rgba(92, 225, 230, 0.25);
+  white-space: pre-wrap;
+  word-break: break-word;
+  cursor: pointer;
+}
+.q-reply-editor {
+  margin: 4px 6px 6px 6px;
+  padding: 6px 8px 8px 8px;
+  background: #0b1329;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+}
+.q-reply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  font-size: 12px !important;
+  color: var(--muted);
+}
+.q-reply-ta {
+  width: 100%;
+  margin: 0 !important;
+  background: #060b19;
+  color: var(--text, #d8e2ff);
+  border: 1px solid var(--border, #2c3e75);
+}
+
+
+
+
+/* Компактное полноэкранное окно ответа */
+main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+main:has(#composeView:not(.hidden)) {
+  overflow: hidden !important;
+}
+#composeView:not(.hidden) {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.compose-card {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  margin-bottom: 0 !important;
+  padding: 8px 10px !important;
+}
+.compose-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  flex-shrink: 0;
+}
+.compose-meta {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+.compose-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.compose-actions button {
+  padding: 8px 14px !important;
+  min-height: 36px;
+  margin: 0 !important;
+}
+.compose-flat-input {
+  width: 100%;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 1px 2px !important;
+  margin: 0 !important;
+  color: var(--text, #d8e2ff);
+  line-height: 1.2 !important;
+  outline: none !important;
+}
+.compose-from-btn {
+  width: auto !important;
+  background: #162447 !important;
+  border: 1px solid #2c3e75 !important;
+  border-radius: 4px !important;
+  padding: 3px 10px !important;
+  margin: 0 !important;
+  color: var(--gold, #f5cb5c) !important;
+  font-size: 0.9em !important;
+  line-height: 1.2 !important;
+  text-align: left;
+  cursor: pointer;
+}
+.compose-from-menu {
+  position: absolute;
+  left: 28px;
+  top: 100%;
+  margin-top: 3px;
+  z-index: 120;
+  min-width: 210px;
+  max-width: calc(100vw - 40px);
+  background: #162447;
+  border: 1px solid #3a5296;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  gap: 3px;
+}
+.compose-from-item {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 3px !important;
+  padding: 7px 10px !important;
+  margin: 0 !important;
+  color: var(--text, #d8e2ff) !important;
+  text-align: left !important;
+  font-size: 0.92em !important;
+  cursor: pointer;
+}
+.compose-from-item:hover, .compose-from-item.active {
+  background: #23386e !important;
+  color: var(--gold, #f5cb5c) !important;
+}
+#compGreetWrap {
+  flex-shrink: 0;
+}
+.compose-greet-flat {
+  width: 100%;
+  background: #060b19 !important;
+  border: none !important;
+  border-radius: 4px !important;
+  padding: 5px 8px !important;
+  margin: 0 !important;
+  color: var(--cyan, #5ce1e6) !important;
+  resize: none;
+  line-height: 1.25 !important;
+  outline: none !important;
+}
+#composeView #quoteBlocksBox {
+  flex: 1;
+  min-height: 0;
+  max-height: none !important;
+  margin-bottom: 0 !important;
+}
+#composeView #compText {
+  flex: 1;
+  min-height: 0;
+  margin-bottom: 0 !important;
+  background: #060b19 !important;
+}
+@media (max-width: 680px) {
+  main:has(#composeView:not(.hidden)) {
+    padding: 0 !important;
+  }
+  .compose-card {
+    border-left: none !important;
+    border-right: none !important;
+    border-bottom: none !important;
+    border-radius: 0 !important;
+    padding: 6px 8px !important;
+  }
+}
+
+@media (max-width: 680px) { footer { display: none !important; } }
+
+
+/* Защита от горизонтального сдвига на узких экранах (5") */
+html, body {
+  max-width: 100vw !important;
+  overflow-x: hidden !important;
+}
+header, main, footer {
+  max-width: 100vw !important;
+}
+@media (max-width: 480px) {
+  header {
+    padding: 6px 8px !important;
+    gap: 4px !important;
+  }
+  header button, #mainNav button {
+    padding: 4px 6px !important;
+  }
+  .status-pill {
+    padding: 2px 6px !important;
+  }
+}
+
+
+/* Редактор текста самой цитаты (розовато-красноватый оттенок поверх синего) */
+.q-quote-editor {
+  margin: 4px 6px 6px 6px;
+  padding: 6px 8px 8px 8px;
+  background: #221326;
+  border: 1px solid rgba(255, 118, 136, 0.35);
+  border-radius: 4px;
+}
+.q-quote-ta {
+  width: 100%;
+  margin: 0 !important;
+  background: #1a0e1e !important;
+  color: var(--gold, #f5cb5c) !important;
+  border: 1px solid rgba(255, 118, 136, 0.25) !important;
+}
+.q-block-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.q-block-edit {
+  background: transparent;
+  border: 1px solid rgba(92, 225, 230, 0.35);
+  color: var(--cyan, #5ce1e6);
+  padding: 1px 6px;
+  font-size: 12px !important;
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0.8;
+}
+.q-block:hover .q-block-edit { opacity: 1; background: rgba(92, 225, 230, 0.12); }
+
+/* Мобильные и планшетные (до 900px) шаблоны интерфейса */
+#tabOutbox { display: none !important; }
+#btnMobSearch { display: none; }
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body.mob-tpl-edge main, body.mob-tpl-oled main, body.mob-tpl-compact main { padding: 4px 0 !important; }
+  body.mob-tpl-edge .card, body.mob-tpl-oled .card, body.mob-tpl-compact .card { border-left: none !important; border-right: none !important; border-radius: 0 !important; padding: 8px 6px !important; margin-bottom: 6px !important; }
+  body.mob-tpl-edge .area-row, body.mob-tpl-edge .msg-row, body.mob-tpl-oled .area-row, body.mob-tpl-oled .msg-row { padding: 7px 6px !important; }
+  body.mob-tpl-edge .msg-body, body.mob-tpl-oled .msg-body, body.mob-tpl-compact .msg-body { border-left: none !important; border-right: none !important; border-radius: 0 !important; padding: 8px 6px !important; }
+  body.mob-tpl-edge .msg-header, body.mob-tpl-oled .msg-header, body.mob-tpl-compact .msg-header { border-left: none !important; border-right: none !important; border-radius: 0 !important; padding: 6px !important; }
+  body.mob-tpl-oled, body.mob-tpl-oled main, body.mob-tpl-oled .msg-body, body.mob-tpl-oled input, body.mob-tpl-oled textarea, body.mob-tpl-oled select { background: #000000 !important; background-color: #000000 !important; }
+  body.mob-tpl-oled header, body.mob-tpl-oled .card, body.mob-tpl-oled .msg-header { background: #070707 !important; border-color: #1f1f1f !important; }
+  body.mob-tpl-compact, body.mob-tpl-compact main, body.mob-tpl-compact .msg-body, body.mob-tpl-compact input, body.mob-tpl-compact textarea, body.mob-tpl-compact select { background: #000000 !important; background-color: #000000 !important; }
+  body.mob-tpl-compact header, body.mob-tpl-compact .card, body.mob-tpl-compact .msg-header { background: #050505 !important; border-color: #1a1a1a !important; }
+  body.mob-tpl-compact .area-row, body.mob-tpl-compact .msg-row { padding: 4px 5px !important; gap: 6px !important; }
+  body.mob-tpl-compact .toolbar { padding: 0 5px !important; gap: 4px !important; margin-bottom: 6px !important; }
+  body:not(.mob-tpl-default) header { position: sticky !important; top: 0 !important; z-index: 90 !important; display: flex !important; flex-wrap: nowrap !important; align-items: center !important; gap: 6px !important; padding: 6px 8px !important; }
+  body:not(.mob-tpl-default) header > div:last-child { display: contents !important; }
+  body:not(.mob-tpl-default) header > .brand { order: 1; display: inline-flex !important; align-items: center !important; gap: 4px; font-size: 14px !important; line-height: 1.2 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
+  body:not(.mob-tpl-default) #netStatus { order: 2; background: transparent !important; border: none !important; box-shadow: none !important; padding: 0 2px !important; margin: 0 !important; font-size: 0 !important; line-height: 1; flex-shrink: 0; }
+  body:not(.mob-tpl-default) #netStatus::before { content: "●"; font-size: 16px !important; }
+  body:not(.mob-tpl-default) #btnSyncOffline { order: 3; background: transparent !important; border: none !important; box-shadow: none !important; display: inline-flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important; font-size: 10px !important; line-height: 1.1 !important; padding: 2px 4px !important; min-width: auto; margin: 0 0 0 10px !important; flex-shrink: 0; }
+  body:not(.mob-tpl-default) #btnSyncOffline span { font-size: 12px !important; line-height: 1.1 !important; }
+  body:not(.mob-tpl-default) #btnMobSearch { order: 4; margin-left: auto !important; display: inline-flex !important; align-items: center; justify-content: center; background: transparent !important; border: none !important; box-shadow: none !important; padding: 4px !important; font-size: 22px !important; line-height: 1 !important; color: var(--text); flex-shrink: 0; }
+  body:not(.mob-tpl-default) #settingsWrap { order: 5; margin: 0 !important; flex-shrink: 0; }
+  body:not(.mob-tpl-default) #btnSettings { background: transparent !important; border: none !important; box-shadow: none !important; font-size: 0 !important; padding: 4px !important; min-width: 24px; color: var(--text); margin: 0 !important; }
+  body:not(.mob-tpl-default) #btnSettings::before { content: "⋮"; font-size: 30px !important; line-height: 1 !important; }
+  body:not(.mob-tpl-default) .area-filter-bar:not(:has(.mob-search-open)), body:not(.mob-tpl-default) #areaFilter:not(.mob-search-open), body:not(.mob-tpl-default) #btnDesktopMsgSearch { display: none !important; margin: 0 !important; padding: 0 !important; }
+  body:not(.mob-tpl-default) footer { display: none !important; }
+  body:not(.mob-tpl-default) #areasView .card { padding-top: 0 !important; margin-top: 0 !important; border-top: none !important; }
+}
+@media (min-width: 681px) and (max-width: 900px) {
+  body:not(.mob-tpl-default) header { padding: 10px 14px !important; gap: 10px !important; }
+  body:not(.mob-tpl-default) header > .brand { font-size: 22px !important; gap: 8px; }
+  body:not(.mob-tpl-default) #netStatus::before { font-size: 22px !important; }
+  body:not(.mob-tpl-default) #btnSyncOffline { font-size: 15px !important; margin-left: 16px !important; }
+  body:not(.mob-tpl-default) #btnSyncOffline span { font-size: 18px !important; }
+  body:not(.mob-tpl-default) #btnMobSearch { font-size: 26px !important; padding: 6px !important; }
+  body:not(.mob-tpl-default) #btnSettings::before { font-size: 34px !important; }
+}
+/* Скролл и компактный шрифт меню + встраиваемое подменю "О программе" */
+@media (max-width: 900px), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #settingsMenu {
+    max-height: calc(100dvh - 58px) !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+    gap: 3px !important;
+    padding: 5px !important;
+  }
+  body:not(.mob-tpl-default) #settingsMenu button,
+  body:not(.mob-tpl-default) #settingsMenu select {
+    font-size: 13px !important;
+    padding: 5px 8px !important;
+    line-height: 1.2 !important;
+  }
+  
+  body:not(.mob-tpl-default) #aboutSubmenu {
+    position: absolute !important;
+    right: calc(100% + 4px) !important;
+    top: auto !important;
+    bottom: 0 !important;
+    min-width: 165px !important;
+    max-height: calc(100dvh - 58px) !important;
+    overflow-y: auto !important;
+  }
+}
+/* Крупная шапка для планшетов (ширина 700..1366px) */
+@media (min-width: 700px) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) header {
+    min-height: 64px !important;
+    padding: 12px 16px !important;
+    gap: 12px !important;
+  }
+  body:not(.mob-tpl-default) header .brand,
+  body:not(.mob-tpl-default) header .brand *,
+  body:not(.mob-tpl-default) #userAddr {
+    font-size: 22px !important;
+    line-height: 1.2 !important;
+  }
+  body:not(.mob-tpl-default) #netStatus::before { font-size: 24px !important; }
+  body:not(.mob-tpl-default) #btnSyncOffline {
+    font-size: 15px !important;
+    line-height: 1.15 !important;
+    margin-left: 18px !important;
+  }
+  body:not(.mob-tpl-default) #btnSyncOffline span {
+    font-size: 19px !important;
+    line-height: 1.15 !important;
+  }
+  body:not(.mob-tpl-default) #btnMobSearch { font-size: 28px !important; padding: 6px 8px !important; }
+  body:not(.mob-tpl-default) #btnSettings { padding: 6px 8px !important; }
+  body:not(.mob-tpl-default) #btnSettings::before { font-size: 36px !important; }
+}
+
+
+@media (orientation: landscape) and (max-height: 560px) {
+  body:not(.mob-tpl-default) #settingsMenu:not(.hidden) {
+    display: flex !important; flex-direction: column !important;
+    width: 190px !important; max-height: calc(100dvh - 46px) !important;
+    overflow-y: auto !important; -webkit-overflow-scrolling: touch; touch-action: pan-y; gap: 3px !important;
+  }
+  body:not(.mob-tpl-default) #aboutSubmenu:not(.hidden) {
+    position: fixed !important; right: 202px !important; bottom: 8px !important; top: auto !important; z-index: 250 !important;
+  }
+}
+
+/* Кастомный скроллбар */
+* { scrollbar-width: auto; scrollbar-color: #a88732 #080e1f; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: #080e1f; }
+::-webkit-scrollbar-thumb { background: #a88732; border-radius: 5px; border: 2px solid #080e1f; }
+::-webkit-scrollbar-thumb:hover { background: #7a6020; }
+body.mob-tpl-oled *, body.mob-tpl-compact * { scrollbar-color: #a88732 #000000; }
+body.mob-tpl-oled ::-webkit-scrollbar-track, body.mob-tpl-compact ::-webkit-scrollbar-track { background: #000000; }
+body.mob-tpl-oled ::-webkit-scrollbar-thumb, body.mob-tpl-compact ::-webkit-scrollbar-thumb { background: #a88732; border-color: #000000; }
+body.mob-tpl-oled ::-webkit-scrollbar-thumb:hover, body.mob-tpl-compact ::-webkit-scrollbar-thumb:hover { background: #7a6020; }
+
+.faq-zebra-item { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.faq-zebra-item:nth-child(odd) { background: rgba(255, 255, 255, 0.025); }
+.faq-zebra-item:nth-child(even) { background: rgba(92, 225, 230, 0.06); }
+body.mob-tpl-oled .faq-zebra-item:nth-child(odd), body.mob-tpl-compact .faq-zebra-item:nth-child(odd) { background: #050505; }
+body.mob-tpl-oled .faq-zebra-item:nth-child(even), body.mob-tpl-compact .faq-zebra-item:nth-child(even) { background: #0f1117; }
+
+.msg-link { color: var(--cyan, #5ce1e6); text-decoration: underline; word-break: break-all; }
+.msg-link:hover { color: var(--gold, #f5cb5c); }
+.msg-inline-img-wrap { margin: 6px 0; }
+.msg-inline-img { display: block; max-width: 100%; max-height: 360px; width: auto; height: auto; object-fit: contain; border-radius: 4px; border: 1px solid var(--border, #2c3e75); background: #050814; }
+@media (max-width: 680px) { .msg-inline-img { max-height: 240px; } }
+
+/* Режимы разделения экрана: списки слева/сверху, письмо справа/снизу */
+#splitResizer { display: none; background: var(--border, #2c3e75); transition: background 0.15s; z-index: 20; flex-shrink: 0; }
+#splitResizer:hover, #splitResizer.dragging { background: var(--gold, #f5cb5c); }
+body.split-v main, body.split-h main {
+  display: flex !important; max-width: 100% !important; width: 100% !important;
+  height: calc(100vh - 84px) !important; height: calc(100dvh - 84px) !important;
+  padding: 0 !important; margin: 0 !important; overflow: hidden !important;
+}
+body.split-v main { flex-direction: row !important; }
+body.split-h main { flex-direction: column !important; }
+body.split-v #splitLeftPane, body.split-h #splitLeftPane {
+  overflow-y: auto !important; padding: 8px !important; flex-shrink: 0;
+}
+body.split-v #splitLeftPane { width: var(--split-size, 38%); height: 100%; }
+body.split-h #splitLeftPane { height: var(--split-size, 40%); width: 100%; }
+body.split-v #splitResizer { display: block; width: 6px; height: 100%; cursor: col-resize; touch-action: none; }
+body.split-h #splitResizer { display: block; height: 6px; width: 100%; cursor: row-resize; touch-action: none; }
+body.split-v #splitRightPane, body.split-h #splitRightPane {
+  flex: 1 1 auto; min-width: 0; min-height: 0; overflow-y: auto !important; padding: 8px !important;
+}
+
+/* Масштабирование бейджей в узкой левой панели и компактная шапка письма */
+body.split-v #splitLeftPane .badge {
+  font-size: calc(var(--gw-size) * 0.78 * var(--badge-scale, 1)) !important;
+  padding: calc(2px * var(--badge-scale, 1)) calc(6px * var(--badge-scale, 1)) !important;
+  line-height: 1.15 !important;
+  transition: font-size 0.05s linear, padding 0.05s linear;
+}
+#msgContent .msg-header, .msg-header {
+  padding: 3px 8px !important;
+  line-height: 1.28 !important;
+}
+#msgContent .msg-header > div {
+  margin: 0 !important;
+  padding: 0 !important;
+  line-height: 1.28 !important;
+}
+
+/* Скролл главного меню настроек на всех экранах */
+#settingsMenu:not(.hidden) {
+  max-height: calc(100vh - 54px) !important;
+  max-height: calc(100dvh - 54px) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Звёзды в шапке: 5 внизу справа на десктопе, 1 крупная вверху справа на мобильном */
+.mob-star-top { display: none; }
+.desk-star-bottom { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; line-height: 1; }
+@media (max-width: 900px), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) .desk-star-bottom { display: none !important; }
+  body:not(.mob-tpl-default) .mob-star-top {
+    display: inline-block !important; background: transparent !important; border: none !important;
+    padding: 0 2px !important; margin: 0 0 0 auto !important; font-size: 24px !important; line-height: 1 !important; cursor: pointer;
+  }
+}
+/* Синхронизация шрифта меню с --gw-size только на десктопе */
+@media (min-width: 901px) and (pointer: fine), (min-width: 1367px) {
+  #settingsMenu, #aboutSubmenu, #layoutSubmenu {
+    min-width: max-content !important;
+  }
+  #settingsMenu button,
+  #settingsMenu select,
+  #settingsMenu span,
+  #aboutSubmenu button,
+  #layoutSubmenu button {
+    font-size: var(--gw-size) !important;
+  }
+}
+
+/* Тонкий скроллбар меню (вдвое уже основного) */
+#settingsMenu { scrollbar-width: thin; }
+#settingsMenu::-webkit-scrollbar { width: 4px; height: 4px; }
+#settingsMenu::-webkit-scrollbar-thumb { border-width: 0; border-radius: 2px; }
+
+/* Полноразмерное растягивание редактора сообщения и пересылки */
+#composeView:not(.hidden) {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  min-height: calc(100dvh - 70px) !important;
+}
+#composeView .compose-card {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+}
+#composeView #compText:not(.hidden) {
+  display: block !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-height: 260px !important;
+  height: 100% !important;
+  resize: vertical !important;
+}
+body.split-v #composeView:not(.hidden),
+body.split-h #composeView:not(.hidden) {
+  min-height: 100% !important;
+}
+
+/* Принудительный фикс мобильного меню и подменю поверх всего экрана */
+#settingsMenu.gw-portal-menu {
+  position: fixed !important;
+  top: 50px !important;
+  right: 6px !important;
+  left: auto !important;
+  bottom: auto !important;
+  z-index: 99990 !important;
+  max-height: calc(100dvh - 58px) !important;
+  overflow-y: auto !important;
+  min-width: 175px !important;
+  max-width: 52vw !important;
+}
+#layoutSubmenu.gw-portal-sub,
+#aboutSubmenu.gw-portal-sub {
+  position: fixed !important;
+  top: auto !important;
+  left: auto !important;
+  z-index: 99999 !important;
+  width: max-content !important;
+  min-width: 145px !important;
+  max-width: 52vw !important;
+  height: auto !important;
+  overflow: visible !important;
+}
+
+/* Узкий разделитель экрана (1.5px), узкий скроллбар левого окна и скрытие лишних кнопок в Разделе 1 и 2 */
+body.split-v #splitResizer { width: 1.5px !important; position: relative; }
+body.split-h #splitResizer { height: 1.5px !important; position: relative; }
+body.split-v #splitResizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: -3px; right: -3px; cursor: col-resize; }
+body.split-h #splitResizer::after { content: ""; position: absolute; left: 0; right: 0; top: -3px; bottom: -3px; cursor: row-resize; }
+#splitLeftPane { scrollbar-width: thin; }
+#splitLeftPane::-webkit-scrollbar { width: 7px; height: 7px; }
+#splitLeftPane::-webkit-scrollbar-thumb { border-width: 1px; border-radius: 4px; }
+body.split-mode-2 #readView .gw-btn-back-list,
+body.split-mode-2 #areaMsgsView .gw-btn-area-refresh,
+body.split-mode-1 #areaMsgsView .gw-btn-back-areas,
+body.split-mode-1 #areaMsgsView .gw-btn-area-refresh {
+  display: none !important;
+}
+
+/* Синхронизация шрифта и отступов подменю с основным меню на мобильных и десктопе */
+@media (max-width: 900px), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #layoutSubmenu.gw-portal-sub button,
+  body:not(.mob-tpl-default) #aboutSubmenu.gw-portal-sub button {
+    font-size: 13px !important;
+    padding: 5px 8px !important;
+    line-height: 1.2 !important;
+  }
+}
+
+/* Выделение фона всплывающих панелей (шрифты, настройки) в мобильных OLED-шаблонах */
+body.mob-tpl-oled #fontPanel,
+body.mob-tpl-compact #fontPanel,
+body.mob-tpl-edge #fontPanel {
+  background: #15171e !important;
+  background-color: #15171e !important;
+  border: 1px solid #353b4d !important;
+  border-radius: 6px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85) !important;
+  margin: 6px !important;
+  padding: 10px !important;
+}
+body.mob-tpl-oled #fontPanel select,
+body.mob-tpl-compact #fontPanel select {
+  background: #1e222d !important;
+  background-color: #1e222d !important;
+  border-color: #3e4559 !important;
+}
+
+/* Заметное осветление фона окна шрифтов в мобильных OLED-шаблонах */
+body.mob-tpl-oled #fontPanel,
+body.mob-tpl-compact #fontPanel,
+body.mob-tpl-edge #fontPanel {
+  background: #242836 !important;
+  background-color: #242836 !important;
+  border: 1px solid #4c5675 !important;
+  border-radius: 6px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.9) !important;
+  margin: 6px !important;
+  padding: 10px !important;
+}
+body.mob-tpl-oled #fontPanel select,
+body.mob-tpl-compact #fontPanel select,
+body.mob-tpl-edge #fontPanel select {
+  background: #2f3547 !important;
+  background-color: #2f3547 !important;
+  border: 1px solid #596487 !important;
+  color: #ffffff !important;
+}
+
+.gw-temp-hide { display: none !important; }
+
+/* Единый осветлённый графитовый фон для всех служебных окон и выпадающих меню на мобильных */
+body.mob-tpl-oled :is(#profileView, #areafixView, #outboxView, #usersView, #searchView, #scoringView) .card,
+body.mob-tpl-compact :is(#profileView, #areafixView, #outboxView, #usersView, #searchView, #scoringView) .card,
+body.mob-tpl-edge :is(#profileView, #areafixView, #outboxView, #usersView, #searchView, #scoringView) .card {
+  background: #242836 !important;
+  background-color: #242836 !important;
+  border: 1px solid #4c5675 !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.88) !important;
+}
+
+body.mob-tpl-oled :is(#profileView, #areafixView, #outboxView, #usersView, #searchView, #scoringView) :is(input, textarea, select),
+body.mob-tpl-compact :is(#profileView, #areafixView, #outboxView, #usersView, #searchView, #scoringView) :is(input, textarea, select),
+body.mob-tpl-edge :is(#profileView, #areafixView, #outboxView, #usersView, #searchView, #scoringView) :is(input, textarea, select) {
+  background: #2f3547 !important;
+  background-color: #2f3547 !important;
+  border: 1px solid #596487 !important;
+  color: #ffffff !important;
+}
+
+/* Мобильный режим: списки сообщений и эх от самого левого до самого правого края без пустого места */
+@media (max-width: 900px), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #splitLeftPane,
+  body:not(.mob-tpl-default) #areasView,
+  body:not(.mob-tpl-default) #areaMsgsView,
+  body:not(.mob-tpl-default) #areasView .card,
+  body:not(.mob-tpl-default) #areaMsgsView .card,
+  body:not(.mob-tpl-default) #areasList,
+  body:not(.mob-tpl-default) #msgsList {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    width: 100% !important;
+  }
+  body:not(.mob-tpl-default) .area-row,
+  body:not(.mob-tpl-default) .msg-row {
+    padding-left: 4px !important;
+    padding-right: 4px !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    width: 100% !important;
+  }
+  /* В горизонтальной раскладке нижнее окно начинается сразу с шапки письма */
+  body.split-h #readView .toolbar {
+    display: none !important;
+  }
+  body.split-h #splitRightPane {
+    padding-top: 2px !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  body.split-h #readView .msg-header {
+    margin-top: 0 !important;
+    margin-bottom: 4px !important;
+  }
+}
+
+/* Прижимаем шапку списка сообщений вплотную к верхней границе без просветов при скроллинге */
+body.split-v #splitLeftPane,
+body.split-h #splitLeftPane {
+  padding-top: 0 !important;
+}
+#areaMsgsView > div:first-child,
+#netmailView > div:first-child {
+  position: sticky !important;
+  top: 0 !important;
+  margin-top: 0 !important;
+  padding-top: 4px !important;
+  z-index: 30 !important;
+  background-color: var(--bg, #0a1124) !important;
+  box-shadow: 0 -16px 0 var(--bg, #0a1124) !important;
+}
+body.mob-tpl-oled #areaMsgsView > div:first-child,
+body.mob-tpl-oled #netmailView > div:first-child,
+body.mob-tpl-compact #areaMsgsView > div:first-child,
+body.mob-tpl-compact #netmailView > div:first-child {
+  background-color: #000000 !important;
+  box-shadow: 0 -16px 0 #000000 !important;
+}
+
+/* Тачабельная зона "GoldWeb + ←" на всю высоту шапки и кнопка конверта слева от лупы */
+#btnMobCompose { display: none; }
+#gwBrandBackArrow { display: none; }
+
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) header {
+    align-items: stretch !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    min-height: 48px !important;
+  }
+  body:not(.mob-tpl-default) header > .brand.gw-brand-back-zone {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: flex-start !important;
+    align-self: stretch !important;
+    min-height: 100% !important;
+    padding: 4px 10px 4px 2px !important;
+    cursor: pointer !important;
+    user-select: none !important;
+    line-height: 1.05 !important;
+  }
+  body:not(.mob-tpl-default) #gwBrandBackArrow {
+    display: block !important;
+    font-size: 16px !important;
+    line-height: 1 !important;
+    color: var(--cyan, #5ce1e6) !important;
+    margin-top: 2px !important;
+  }
+  body:not(.mob-tpl-default) #netStatus,
+  body:not(.mob-tpl-default) #btnSyncOffline,
+  body:not(.mob-tpl-default) #btnMobSearch,
+  body:not(.mob-tpl-default) #settingsWrap {
+    align-self: center !important;
+  }
+  body:not(.mob-tpl-default) #btnMobCompose {
+    order: 4 !important;
+    margin-left: auto !important;
+    align-self: center !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 4px 6px !important;
+    font-size: 22px !important;
+    line-height: 1 !important;
+    color: var(--text) !important;
+    flex-shrink: 0 !important;
+  }
+  body:not(.mob-tpl-default) #btnMobSearch {
+    order: 5 !important;
+    margin-left: 0 !important;
+  }
+  body:not(.mob-tpl-default) #settingsWrap {
+    order: 6 !important;
+  }
+
+  /* Убираем верхнюю внутреннюю шапку в мобильных шаблонах */
+  body:not(.mob-tpl-default) #areaMsgsView > div:first-child,
+  body:not(.mob-tpl-default) #netmailView > div:first-child,
+  body:not(.mob-tpl-default) #areasView > .toolbar {
+    display: none !important;
+  }
+}
+
+/* Удаляем кнопки сортировки/фильтрации Нетмейла (Все / Вх / Исх / Цепочки) */
+#nmTabAll, #nmTabIn, #nmTabOut, #nmTabThreads {
+  display: none !important;
+}
+
+/* Минимальный межстрочный интервал и компактные отступы в верхнем окне горизонтальной раскладки */
+body.split-h #splitLeftPane .msg-row,
+body.split-h #splitLeftPane .area-row {
+  line-height: 1.05 !important;
+  gap: 0 !important;
+  padding-top: 3px !important;
+  padding-bottom: 3px !important;
+}
+body.split-h #splitLeftPane .msg-row > div,
+body.split-h #splitLeftPane .msg-subj,
+body.split-h #splitLeftPane .area-name,
+body.split-h #splitLeftPane .area-desc {
+  line-height: 1.05 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+/* Только для телефонов: горизонтальная раскладка, Раздел 2 */
+@media (max-width: 900px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+  body.split-h.split-mode-2 #splitLeftPane {
+    height: 235px !important;
+    min-height: 235px !important;
+    max-height: 235px !important;
+    flex: 0 0 235px !important;
+    font-size: 20px !important;
+    line-height: 1.05 !important;
+  }
+  body.split-h.split-mode-2 #splitLeftPane .msg-row,
+  body.split-h.split-mode-2 #splitLeftPane .area-row {
+    font-size: 20px !important;
+    line-height: 1.05 !important;
+    margin-bottom: 5px !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+    border-bottom: none !important;
+  }
+  body.split-h.split-mode-2 #splitLeftPane .msg-subj,
+  body.split-h.split-mode-2 #splitLeftPane .area-name {
+    font-size: 20px !important;
+    line-height: 1.05 !important;
+  }
+  body.split-h.split-mode-2 #splitLeftPane .area-desc {
+    font-size: 16px !important;
+    line-height: 1.05 !important;
+  }
+
+  /* Зебра для сообщений в верхнем окне */
+  body.split-h.split-mode-2 #splitLeftPane #msgsList > div:nth-child(odd),
+  body.split-h.split-mode-2 #splitLeftPane #netmailList > div:nth-child(odd) {
+    background-color: rgba(255, 255, 255, 0.04) !important;
+  }
+  body.split-h.split-mode-2 #splitLeftPane #msgsList > div:nth-child(even),
+  body.split-h.split-mode-2 #splitLeftPane #netmailList > div:nth-child(even) {
+    background-color: transparent !important;
+  }
+
+  /* Едва заметная зебра для OLED-шаблонов */
+  body.mob-tpl-oled.split-h.split-mode-2 #splitLeftPane #msgsList > div:nth-child(odd),
+  body.mob-tpl-oled.split-h.split-mode-2 #splitLeftPane #netmailList > div:nth-child(odd),
+  body.mob-tpl-compact.split-h.split-mode-2 #splitLeftPane #msgsList > div:nth-child(odd),
+  body.mob-tpl-compact.split-h.split-mode-2 #splitLeftPane #netmailList > div:nth-child(odd) {
+    background-color: #0b0c10 !important;
+  }
+  body.mob-tpl-oled.split-h.split-mode-2 #splitLeftPane #msgsList > div:nth-child(even),
+  body.mob-tpl-oled.split-h.split-mode-2 #splitLeftPane #netmailList > div:nth-child(even),
+  body.mob-tpl-compact.split-h.split-mode-2 #splitLeftPane #msgsList > div:nth-child(even),
+  body.mob-tpl-compact.split-h.split-mode-2 #splitLeftPane #netmailList > div:nth-child(even) {
+    background-color: #000000 !important;
+  }
+}
+
+/* Увеличение пиктограммы конверта в шапке в 3 раза */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #btnMobCompose {
+    font-size: 66px !important;
+    line-height: 0.7 !important;
+    padding: 0 6px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+}
+
+/* Векторный SVG-конверт в шапке (увеличен в 2 раза от исходного размера) */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #btnMobCompose {
+    font-size: inherit !important;
+    line-height: 1 !important;
+    padding: 2px 6px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    color: var(--text) !important;
+  }
+  body:not(.mob-tpl-default) #btnMobCompose svg {
+    width: 34px !important;
+    height: 34px !important;
+    display: block !important;
+  }
+}
+
+/* Полноэкранный режим для редактора ответа/сообщения в мобильных шаблонах без сброса текущей раскладки */
+body.gw-compose-full #splitLeftPane,
+body.gw-compose-full #splitResizer,
+body.gw-compose-full #areaMsgsView,
+body.gw-compose-full #areasView,
+body.gw-compose-full #netmailView,
+body.gw-compose-full #readView {
+  display: none !important;
+}
+body.gw-compose-full main {
+  display: flex !important;
+  flex-direction: column !important;
+  padding: 0 !important;
+  height: calc(100dvh - 48px) !important;
+}
+body.gw-compose-full #splitRightPane {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  padding: 0 !important;
+}
+body.gw-compose-full #composeView {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Мобильные шаблоны: компактная 4-строчная шапка редактора без заголовка и кнопок */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #composeView #composeTitle,
+  body:not(.mob-tpl-default) #composeView .compose-actions {
+    display: none !important;
+  }
+  body:not(.mob-tpl-default) #composeView .compose-top {
+    padding-bottom: 4px !important;
+    border-bottom: 1px solid var(--border, #2c3e75) !important;
+    margin-bottom: 4px !important;
+  }
+  body:not(.mob-tpl-default) #composeView .compose-meta .lbl {
+    width: 52px !important;
+    flex-shrink: 0 !important;
+  }
+}
+
+/* Мобильные шаблоны: дискета + крестик в шапке вместо конверта и цитаты от края до края экрана */
+#btnMobSaveSend, #btnMobDiscard { display: none; }
+
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #btnMobCompose.gw-hide-in-compose {
+    display: none !important;
+  }
+  body:not(.mob-tpl-default) #btnMobSaveSend:not(.hidden),
+  body:not(.mob-tpl-default) #btnMobDiscard:not(.hidden) {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    align-self: center !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 4px 6px !important;
+    margin: 0 !important;
+    flex-shrink: 0 !important;
+  }
+  body:not(.mob-tpl-default) #btnMobSaveSend:not(.hidden) {
+    order: 4 !important;
+    margin-left: auto !important;
+    color: var(--green, #6ede8a) !important;
+  }
+  body:not(.mob-tpl-default) #btnMobDiscard:not(.hidden) {
+    order: 5 !important;
+    color: var(--red, #ff6b6b) !important;
+  }
+  body.gw-compose-full #btnMobSearch {
+    order: 6 !important;
+  }
+  body.gw-compose-full #settingsWrap {
+    order: 7 !important;
+  }
+
+  /* Редактирование цитат от левого до правого края без пустого места */
+  body:not(.mob-tpl-default) #composeView,
+  body:not(.mob-tpl-default) #composeView .compose-card {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+  }
+  body:not(.mob-tpl-default) #composeView .compose-top,
+  body:not(.mob-tpl-default) #composeView #compGreetWrap {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+  }
+  body:not(.mob-tpl-default) #composeView #quoteBlocksBox,
+  body:not(.mob-tpl-default) #composeView .q-item-wrap,
+  body:not(.mob-tpl-default) #composeView .q-block,
+  body:not(.mob-tpl-default) #composeView .q-reply-saved,
+  body:not(.mob-tpl-default) #composeView .q-reply-editor,
+  body:not(.mob-tpl-default) #composeView .q-quote-editor,
+  body:not(.mob-tpl-default) #composeView #compText {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+  }
+  body:not(.mob-tpl-default) #composeView .q-block,
+  body:not(.mob-tpl-default) #composeView .q-reply-saved {
+    padding-left: 4px !important;
+    padding-right: 4px !important;
+  }
+  body:not(.mob-tpl-default) #composeView .q-reply-editor,
+  body:not(.mob-tpl-default) #composeView .q-quote-editor {
+    padding-left: 2px !important;
+    padding-right: 2px !important;
+  }
+}
+
+/* Мобильные шаблоны: скрытие FTN-адреса в шапке, меню настроек вплотную к правому краю, список эх на весь экран */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #userAddr {
+    display: none !important;
+  }
+  body:not(.mob-tpl-default) #settingsMenu.gw-portal-menu {
+    right: 0 !important;
+    margin-right: 0 !important;
+    border-right: none !important;
+    border-top-right-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+  }
+  body.gw-mob-areas-full #splitResizer,
+  body.gw-mob-areas-full #splitRightPane {
+    display: none !important;
+  }
+  body.gw-mob-areas-full #splitLeftPane {
+    width: 100% !important;
+    height: 100% !important;
+    max-height: none !important;
+    flex: 1 1 auto !important;
+  }
+}
+
+/* Принудительное разворачивание списка эх на весь экран при нажатии "Назад" в мобильных шаблонах */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body.gw-mob-areas-full #splitResizer,
+  body.gw-mob-areas-full #splitRightPane,
+  body.split-h.gw-mob-areas-full #splitResizer,
+  body.split-h.gw-mob-areas-full #splitRightPane,
+  body.split-v.gw-mob-areas-full #splitResizer,
+  body.split-v.gw-mob-areas-full #splitRightPane {
+    display: none !important;
+  }
+  body.gw-mob-areas-full #splitLeftPane,
+  body.split-h.gw-mob-areas-full #splitLeftPane,
+  body.split-h.split-mode-2.gw-mob-areas-full #splitLeftPane,
+  body.split-h.split-mode-1.gw-mob-areas-full #splitLeftPane,
+  body.split-v.gw-mob-areas-full #splitLeftPane {
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 100% !important;
+    max-height: none !important;
+    flex: 1 1 auto !important;
+  }
+}
+
+/* Мобильные шаблоны: белая стрелка слева по центру, GoldWeb + %AREA% справа, точка вместо слова "Офлайн" */
+#gwMobBrandArrowSvg, #gwMobBrandCol { display: none; }
+
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) header > .brand.gw-brand-back-zone {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    padding: 4px 8px 4px 2px !important;
+    min-height: 48px !important;
+  }
+  body:not(.mob-tpl-default) #gwMobBrandArrowSvg {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex-shrink: 0 !important;
+  }
+  body:not(.mob-tpl-default) #gwMobBrandCol {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: flex-start !important;
+    min-width: 0 !important;
+    line-height: 1.1 !important;
+  }
+  body:not(.mob-tpl-default) #gwMobBrandTitle {
+    color: var(--gold, #f5cb5c) !important;
+    font-weight: bold !important;
+    white-space: nowrap !important;
+  }
+  body:not(.mob-tpl-default) #gwMobBrandArea {
+    color: var(--cyan, #5ce1e6) !important;
+    font-size: 0.78em !important;
+    font-weight: bold !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    max-width: 42vw !important;
+    margin-top: 2px !important;
+  }
+
+  /* Убираем кнопку с текстом "Офлайн" в мобильных шаблонах, оставляя только цветную точку #netStatus */
+  body:not(.mob-tpl-default) #btnSyncOffline {
+    display: none !important;
+  }
+  body:not(.mob-tpl-default) #netStatus {
+    order: 2 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 4px 6px !important;
+    margin-left: 2px !important;
+  }
+  body:not(.mob-tpl-default) #netStatus::before {
+    content: "" !important;
+    display: inline-block !important;
+    width: 11px !important;
+    height: 11px !important;
+    border-radius: 50% !important;
+    background-color: currentColor !important;
+    box-shadow: 0 0 6px currentColor !important;
+  }
+}
+
+/* Вертикальный блок: цветная точка сверху, цифры кэша снизу (без слова "Офлайн") */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #gwStatusCacheCol {
+    order: 2 !important;
+    display: inline-flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 2px !important;
+    margin-left: 4px !important;
+    flex-shrink: 0 !important;
+  }
+  body:not(.mob-tpl-default) #netStatus {
+    padding: 0 !important;
+    margin: 0 !important;
+    line-height: 1 !important;
+  }
+  body:not(.mob-tpl-default) #btnSyncOffline {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 0 !important;
+    line-height: 1 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  body:not(.mob-tpl-default) #btnSyncOffline span {
+    font-size: 12px !important;
+    line-height: 1.05 !important;
+  }
+}
+
+/* Инвертирование активного сообщения в верхнем/левом окне в режиме разделения экрана */
+body.split-h #splitLeftPane .msg-row.gw-active-msg,
+body.split-v #splitLeftPane .msg-row.gw-active-msg,
+body.mob-tpl-oled.split-h #splitLeftPane .msg-row.gw-active-msg,
+body.mob-tpl-compact.split-h #splitLeftPane .msg-row.gw-active-msg {
+  background: var(--gold, #f5cb5c) !important;
+  background-color: var(--gold, #f5cb5c) !important;
+  color: #080e1f !important;
+}
+body.split-h #splitLeftPane .msg-row.gw-active-msg .msg-subj,
+body.split-h #splitLeftPane .msg-row.gw-active-msg .area-desc,
+body.split-h #splitLeftPane .msg-row.gw-active-msg span,
+body.split-v #splitLeftPane .msg-row.gw-active-msg .msg-subj,
+body.split-v #splitLeftPane .msg-row.gw-active-msg .area-desc,
+body.split-v #splitLeftPane .msg-row.gw-active-msg span {
+  color: #080e1f !important;
+  font-weight: bold !important;
+}
+
+/* Строгая инверсия: серое поле и чёрные буквы на всей площади активной строки */
+body.split-h #splitLeftPane .msg-row.gw-active-msg,
+body.split-v #splitLeftPane .msg-row.gw-active-msg,
+body.split-h #splitLeftPane #msgsList > div.gw-active-msg,
+body.split-h #splitLeftPane #netmailList > div.gw-active-msg {
+  background: #8e96a8 !important;
+  background-color: #8e96a8 !important;
+  color: #000000 !important;
+}
+body.mob-tpl-oled.split-h #splitLeftPane .msg-row.gw-active-msg,
+body.mob-tpl-compact.split-h #splitLeftPane .msg-row.gw-active-msg,
+body.mob-tpl-oled.split-h #splitLeftPane #msgsList > div.gw-active-msg,
+body.mob-tpl-compact.split-h #splitLeftPane #msgsList > div.gw-active-msg {
+  background: #7c7c7c !important;
+  background-color: #7c7c7c !important;
+  color: #000000 !important;
+}
+body.split-h #splitLeftPane .msg-row.gw-active-msg *,
+body.split-v #splitLeftPane .msg-row.gw-active-msg * {
+  color: #000000 !important;
+}
+
+/* Приглушаем яркость пиктограммы конверта и стрелочки назад в мобильной шапке */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #gwMobBrandArrowSvg {
+    opacity: 0.62 !important;
+  }
+  body:not(.mob-tpl-default) #btnMobCompose {
+    opacity: 0.68 !important;
+  }
+  body:not(.mob-tpl-default) #gwMobBrandArrowSvg:active,
+  body:not(.mob-tpl-default) #btnMobCompose:active {
+    opacity: 1 !important;
+  }
+}
+
+/* Плавный сдвиг окна редактирования справа налево в мобильных шаблонах */
+@keyframes gwSlideInFromRight {
+  0% {
+    transform: translateX(100%);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #composeView.gw-slide-in {
+    animation: gwSlideInFromRight 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards !important;
+    will-change: transform;
+  }
+}
+
+/* Скрываем стрелочку влево в начальной точке ("Все эхи") */
+body:not(.mob-tpl-default) #gwMobBrandArrowSvg.gw-hide-root-arrow {
+  display: none !important;
+}
+
+/* Скрываем стрелочку влево в самой начальной точке ("Все эхи") */
+body:not(.mob-tpl-default) #gwMobBrandArrowSvg.gw-hide-root-arrow {
+  display: none !important;
+}

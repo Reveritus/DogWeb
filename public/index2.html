@@ -1,0 +1,509 @@
+<!-- Copyright (c) 2023-2026 2:50/700
+     SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>GoldWeb — Fidonet Editor</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="apple-touch-icon" href="/icon-512.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  
+  
+  <link rel="stylesheet" href="/style.css" />
+  <meta name="theme-color" content="#1c2541" />
+
+<style>
+#mainNav { flex-wrap: nowrap !important; gap: 4px !important; }
+#mainNav button { white-space: nowrap !important; padding: 4px 8px !important; }
+#readView > div:first-child, #areaMsgsView > div:first-child, #netmailView > div:first-child {
+  position: sticky; top: 0; z-index: 50;
+  background-color: #0b0e14 !important;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 8px 0 !important; margin: 0 !important;
+  border-bottom: 1px solid var(--border, #333);
+}
+#readView > div:first-child button, #areaMsgsView > div:first-child button, #netmailView > div:first-child button {
+  margin: 0 !important;
+}
+
+#settingsMenu.hidden, #aboutSubmenu.hidden { display: none !important; }
+#settingsMenu, #settingsMenu button, #settingsMenu select, #aboutSubmenu, #aboutSubmenu button {
+  font-size: clamp(14px, var(--gw-font-size, 17px), 18px) !important;
+}
+#settingsMenu {
+  overflow: visible !important;
+}
+
+html, body { overscroll-behavior-x: none; }
+body, button, input, textarea, select { font-family: var(--gw-font, monospace) !important; }
+@media (max-width: 680px) {
+  .hide-mob { display: none !important; }
+  #netmailView > div:first-child button, #areaMsgsView > div:first-child button, #readView > div:first-child button {
+    padding: 4px 6px !important; font-size: 0.9em !important;
+  }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand" style="cursor:pointer;user-select:none;" onclick="if(token&&currentUser)switchTab('areas')" title="На начальный экран">GoldWeb <span id="userAddr" style="color:var(--cyan);"></span></div>
+  <div class="nav-tabs" id="mainNav" style="display:none;"></div>
+  <div style="display:flex;gap:6px;align-items:center;">
+    
+    <button id="tabOutbox" onclick="switchTab('outbox')">Очередь <span id="outboxCount" class="hidden" style="color:var(--red);font-weight:bold;"></span></button>
+      <button id="btnSyncOffline" style="display:none;" onclick="syncAllOffline()">Офлайн <span style="color:var(--cyan);font-weight:bold;">0</span></button>
+    <span id="netStatus" class="status-pill online">● Online</span>
+    
+<div id="settingsWrap" style="position:relative;display:none;">
+  <button id="btnSettings" onclick="toggleSettingsMenu(event)">Настройки ▾</button>
+  <div id="settingsMenu" class="hidden" style="position:absolute;right:0;top:100%;margin-top:4px;min-width:185px;background:#0b0e14;border:1px solid var(--border,#444);z-index:100;display:flex;flex-direction:column;padding:6px;gap:5px;">
+    <button id="tabAreafix" onclick="closeSettingsMenu();switchTab('areafix')" style="text-align:left;width:100%;margin:0;">Подписка</button>
+    <button id="btnMenuOnlyUnread" onclick="event.stopPropagation();toggleGlobalOnlyUnread()" style="text-align:left;width:100%;margin:0;">Только новые</button>
+    <button id="btnMenuRwFirst" onclick="event.stopPropagation();toggleGlobalRwFirst()" style="text-align:left;width:100%;margin:0;">Сначала RW</button>
+    <div style="display:flex;gap:4px;align-items:center;width:100%;">
+      <select id="globalSortSelect" onchange="changeGlobalSortMode(this.value)" onclick="event.stopPropagation()" style="flex:1;margin:0;padding:4px 6px;">
+        <option value="date">По дате</option>
+        <option value="id">По номеру</option>
+        <option value="subj">По теме</option>
+        <option value="stars">По звёздам</option>
+      </select>
+      <button type="button" id="btnSortDir" onclick="event.stopPropagation();toggleGlobalSortDir()" style="width:auto;margin:0;padding:4px 8px;flex-shrink:0;" title="Направление сортировки">Спад</button>
+    </div>
+    <button id="btnMenuUndoQuote" class="hidden" onclick="event.stopPropagation();undoQuoteBlock()" style="text-align:left;width:100%;margin:0;color:var(--gold,#f5cb5c);">Откат</button>
+    <button id="btnMenuKludges" onclick="event.stopPropagation();toggleKludges()" style="text-align:left;width:100%;margin:0;">Кладжи</button>
+    <button onclick="closeSettingsMenu();toggleFontPanel()" style="text-align:left;width:100%;margin:0;">Шрифт</button>
+    <button onclick="closeSettingsMenu();switchTab('profile')" style="text-align:left;width:100%;margin:0;">Профиль</button>
+    <button id="tabUsers" class="hidden" onclick="closeSettingsMenu();switchTab('users')" style="text-align:left;width:100%;margin:0;">Пойнты</button>
+    <div style="position:relative;width:100%;">
+      <button type="button" id="btnAboutSubmenu" onclick="event.stopPropagation();toggleAboutSubmenu()" style="text-align:left;width:100%;margin:0;display:flex;justify-content:space-between;align-items:center;">
+        <span>◀ О программе</span>
+      </button>
+      <div id="aboutSubmenu" class="hidden" style="position:absolute;right:calc(100% + 4px);top:auto;bottom:0;min-width:175px;background:#101726;border:1px solid var(--border);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 6px 20px rgba(0,0,0,0.65);z-index:200;">
+        <button id="tabHelp" onclick="closeSettingsMenu();switchTab('help')" style="text-align:left;width:100%;margin:0;">Помощь</button>
+        <button id="tabFaq" onclick="closeSettingsMenu();switchTab('faq')" style="text-align:left;width:100%;margin:0;">FAQ</button>
+        <button onclick="closeSettingsMenu();reloadAppPage(false)" style="text-align:left;width:100%;margin:0;">Обновить</button>
+        <button onclick="closeSettingsMenu();reloadAppPage(true)" style="text-align:left;width:100%;margin:0;color:var(--gold);">Полное обновление</button>
+        <button id="tabAbout" onclick="closeSettingsMenu();switchTab('about')" style="text-align:left;width:100%;margin:0;border-top:1px solid var(--border);padding-top:5px;">О программе</button>
+      </div>
+    </div>
+    <button onclick="closeSettingsMenu();markCurrentSectionRead()" style="text-align:left;width:100%;margin:0;border-top:1px solid var(--border,#333);padding-top:6px;">Прочитать все</button>
+  </div>
+</div>
+  </div>
+</header>
+
+<main>
+  <div id="fontPanel" class="card hidden" style="border-left:3px solid var(--gold);margin-bottom:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+      <b style="color:var(--gold);">Настройка шрифта</b>
+      <button onclick="toggleFontPanel()">✕ Закрыть</button>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+      <label>Гарнитура:
+        <select id="cfgFontFamily" onchange="saveFontSettings()">
+  <option value="gothic">1. Lucida Console / Consolas</option>
+  <option value="ptmono">2. Courier New / Typewriter</option>
+  <option value="ibm">3. System UI / Roboto / Segoe</option>
+  <option value="system">4. Georgia / Serif</option>
+  <option value="consolas">5. Consolas / Menlo / Mono</option>
+  <option value="tahoma">6. Tahoma / Geneva</option>
+  <option value="verdana">7. Verdana / DejaVu Sans</option>
+  <option value="trebuchet">8. Trebuchet MS</option>
+  <option value="palatino">9. Palatino / Book Antiqua</option>
+  <option value="impact">10. Arial Narrow / Condensed</option>
+</select>
+      </label>
+      <label>Размер:
+        <select id="cfgFontSize" onchange="saveFontSettings()" style="width:auto;margin:0 0 0 4px;">
+          <option value="14">14 px</option>
+          <option value="16">16 px</option>
+          <option value="18" selected>18 px</option>
+          <option value="20">20 px</option>
+          <option value="22">22 px</option>
+          <option value="24">24 px</option>
+        </select>
+      </label>
+      <label>Интервал:
+        <select id="cfgFontTall" onchange="saveFontSettings()" style="width:auto;margin:0 0 0 4px;">
+          <option value="1">Обычный (1.0)</option>
+          <option value="1.15" selected>Высокий (1.15)</option>
+          <option value="1.3">Просторный (1.3)</option>
+        </select>
+      </label>
+    </div>
+  </div>
+  <div id="loginView" class="card">
+    <h3 style="color:var(--gold);margin-top:0;">Вход в GoldWeb FTN</h3>
+    <input id="loginUser" placeholder="Логин" autocomplete="username" onkeydown="if(event.key==='Enter')doLogin()" />
+    <input id="loginPass" type="password" placeholder="Пароль" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()" />
+    <button class="primary" style="width:100%;" onclick="doLogin()">Войти</button>
+    <div id="loginErr" style="color:var(--red);margin-top:8px;"></div>
+  </div>
+
+  <div id="areasView" class="hidden">
+    <div class="toolbar">
+      <input id="areaFilter" placeholder="Фильтр эх..." style="margin:0;flex:1;" oninput="renderAreas()" />
+    </div>
+    <div id="areasList" class="card" style="padding:0;"></div>
+  </div>
+
+  <div id="areaMsgsView" class="hidden">
+    <div class="toolbar">
+      <button onclick="switchTab('areas')">← Назад к эхам</button>
+      <span id="currentAreaTitle" style="color:var(--gold);font-weight:bold;margin-left:16px;margin-right:auto;"></span>
+      <button class="primary" onclick="openComposer('echo')">+ Написать</button>
+      <button onclick="openArea(currentArea.id)">↻ Обновить</button> <button id="btnEchoThreads" class="active" onclick="toggleEchoThreadMode()">Цепочки</button>
+    <button id="btnEchoSelectMode" onclick="toggleEchoSelectMode()">Выбрать...</button>
+    <button id="btnEchoMarkUnread" class="hidden primary" onclick="markSelectedEchoUnread()">Пометить непрочитанным (0)</button>
+    </div>
+    <div id="msgsList" class="card" style="padding:0;"></div>
+  </div>
+
+  <div id="readView" class="hidden">
+    <div class="toolbar">
+      <button onclick="backFromRead()">← Список</button>
+      <button onclick="navMsg(-1)">← Пред</button>
+      <button onclick="navMsg(1)">След →</button>
+      <button class="primary" style="margin-left:16px !important;" onclick="replyCurrent()">Ответить</button> <button id="btnReadRepeatNm" class="hidden" onclick="repeatNetmailCurrent()">Повторить</button> <button id="btnReadMarkUnread" style="margin-left:auto !important;" onclick="markCurrentUnread()">Пометить новым</button>
+    </div>
+    <div id="readContainer"></div>
+  </div>
+
+  <div id="composeView" class="hidden">
+      <div class="card compose-card">
+        <div class="compose-top">
+          <div class="compose-meta">
+            <div id="composeTitle" style="color:var(--gold);font-weight:bold;font-size:0.95em;line-height:1.2;margin-bottom:4px;">Новое сообщение</div>
+            <div id="composeNetmailFields" class="hidden" style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+              <span style="color:var(--cyan);font-size:0.9em;">Адрес:</span>
+              <input id="compToAddr" class="compose-flat-input" placeholder="2:50/700" />
+            </div>
+            <div id="composeFromWrap" class="hidden" style="display:flex;align-items:center;gap:6px;margin-bottom:2px;position:relative;">
+              <span style="color:var(--gold);font-size:0.9em;">От:</span>
+              <input type="hidden" id="compFromName" value="" />
+              <button type="button" id="compFromBtn" onclick="toggleFromMenu(event)" class="compose-from-btn">Имя ▾</button>
+              <div id="compFromMenu" class="compose-from-menu hidden"></div>
+            </div>
+            <div id="composeToWrap" style="display:flex;align-items:center;gap:6px;margin-bottom:2px;position:relative;">
+              <span style="color:var(--cyan);font-size:0.9em;">Кому:</span>
+              <input id="compToName" class="compose-flat-input" placeholder="All или имя" style="flex:1;min-width:0;" />
+              <button type="button" onclick="toggleToMenu(event)" class="compose-from-btn" style="padding:2px 8px !important;flex-shrink:0;" title="Выбрать адресата">▾</button>
+              <div id="compToMenu" class="compose-from-menu hidden" style="left:45px;max-height:220px;overflow-y:auto;"></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span style="color:var(--cyan);font-size:0.9em;">Тема:</span>
+              <input id="compSubj" class="compose-flat-input" placeholder="Тема сообщения" />
+            </div>
+          </div>
+          <div class="compose-actions">
+            <button class="primary" onclick="submitMessage()" style="padding:4px 10px;margin:0;">Отправить</button>
+            <button onclick="cancelCompose()" style="padding:4px 10px;margin:0;">Отмена</button>
+          </div>
+        </div>
+        <div id="compGreetWrap" style="margin:4px 0;">
+          <textarea id="compGreetInput" rows="2" class="compose-greet-flat" placeholder="Приветствие..."></textarea>
+        </div>
+        <div id="quoteBlocksBox" class="hidden"></div>
+        <textarea id="compText" placeholder="..." class="hidden"></textarea>
+      </div>
+    </div>
+
+    <div id="netmailView" class="hidden">
+    <div class="toolbar">
+      <button onclick="switchTab('areas')">← Назад к эхам</button>
+      <button class="primary" onclick="openComposer('netmail')">+ Новое письмо</button>
+    <button id="nmTabAll" class="active" style="margin-left:auto !important;" onclick="setNmFilter('all')">Все</button>
+    <button id="nmTabIn" onclick="setNmFilter('in')">В<span class="hide-mob">ходящие</span></button>
+    <button id="nmTabOut" onclick="setNmFilter('out')">Исх<span class="hide-mob">одящие</span></button>
+    <button id="nmTabThreads" onclick="setNmFilter('threads')">Цепочки</button>
+      <button id="btnNmSelectMode" onclick="toggleNmSelectMode()">Выбрать...</button>
+      <button id="btnNmMarkUnread" class="hidden primary" onclick="markSelectedNmUnread()">Пометить непрочитанным (0)</button>
+      <button onclick="loadNetmail()">↻ Обновить</button>
+    </div>
+    <div id="netmailList" class="card" style="padding:0;"></div>
+  </div>
+  <div id="areafixView" class="hidden">
+    <div class="card" style="border-left:3px solid var(--cyan);line-height:1.45;">
+        <div onclick="toggleCollapseBox('afMemoBody', 'afMemoArrow')" style="display:flex;align-items:center;cursor:pointer;font-weight:bold;color:var(--gold);">
+          <span id="afMemoArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+          <span>Памятка для веб-пойнтов</span>
+        </div>
+        <div id="afMemoBody" class="hidden" style="margin-top:8px;">
+          • Читать все эхи на узле через GoldWeb можно сразу, но <b>подписка (<code>+ИМЯ.ЭХИ</code>) нужна, чтобы тоссер jNode разрешал вам писать в эту эху</b>.<br/>
+          • Пока вы работаете только через браузер, держите включённым <b>Web-режим</b> ниже (<code>nooutbound=true</code> в <code>linkoptions</code> PostgreSQL), чтобы узел не копил невостребованные пакеты в <code>echomailawait</code>.
+        </div>
+      </div>
+
+      <div class="card" style="padding:10px 12px;">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--cyan);font-weight:bold;margin:0;">
+          <input type="checkbox" id="webModeToggle" style="width:18px;height:18px;margin:0;" onchange="toggleMyWebMode()" />
+          <span>Web-режим (nooutbound=true: не копить пакеты на сервере)</span>
+        </label>
+      </div>
+
+      <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <h3 style="color:var(--gold);margin:0;">Подписки на эхи <span id="afSubStats" style="color:var(--cyan);"></span></h3>
+        <button onclick="loadAfAreas()">↻ Обновить список</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <input id="afAreaFilter" placeholder="Поиск эхи по названию или описанию..." style="margin:0;flex:1;" oninput="renderAfAreas()" />
+        <label style="display:flex;align-items:center;gap:4px;cursor:pointer;">
+          <input type="checkbox" id="afOnlySub" style="width:auto;margin:0;" onchange="renderAfAreas()" /> Только подписанные
+        </label>
+      </div>
+      <div id="afAreasList" style="max-height:400px;overflow-y:auto;border:1px solid var(--border);"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="color:var(--gold);margin-top:0;">Команды роботу AreaFix</h3>
+      <select id="afLinkSelect" onchange="onAfLinkChange()"></select>
+      <input id="afRobot" value="AreaFix" placeholder="Имя робота" />
+      <input id="afPassword" placeholder="Пароль AreaFix" />
+      <textarea id="afCommands" rows="3" style="min-height:76px !important;height:76px !important;" placeholder="%LIST&#10;%QUERY&#10;+RU.LINUX"></textarea>
+      <div class="toolbar">
+        <button class="primary" onclick="sendAreafix()">Отправить команду</button>
+        <button onclick="document.getElementById('afCommands').value='%LIST'">%LIST</button>
+        <button onclick="document.getElementById('afCommands').value='%QUERY'">%QUERY</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="outboxView" class="hidden">
+    <div class="toolbar"><button class="primary" onclick="flushOutbox()">Отправить очередь сейчас</button></div>
+    <div id="outboxList" class="card">Очередь пуста.</div>
+  </div>
+
+  <div id="profileView" class="hidden">
+      <div class="card">
+        <div onclick="toggleCollapseBox('profMainBody', 'profMainArrow')" style="display:flex;align-items:center;cursor:pointer;padding:4px 0;">
+          <span id="profMainArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+          <h3 style="color:var(--gold);margin:0;">Настройки профиля</h3>
+        </div>
+        <div id="profMainBody" class="hidden" style="margin-top:10px;">
+          <div style="margin-bottom:8px;"><label style="color:var(--muted);">Основное имя (From):</label><input id="profName" placeholder="Ваше имя в FTN" /></div>
+          <div style="margin-bottom:8px;"><label style="color:var(--muted);">Origin (подпись станции):</label><input id="profOrigin" placeholder="Origin" /></div>
+          <div style="margin-bottom:10px;"><label style="color:var(--muted);">Alias (другие FTN-адреса через запятую):</label><input id="profAliases" placeholder="2:5053/51.401, 2:5020/123.4" /></div>
+          
+
+          
+        </div>
+
+        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+          <div onclick="toggleCollapseBox('profCustomNamesBox', 'profCustomNamesArrow')" style="display:flex;align-items:center;cursor:pointer;padding:4px 0;">
+            <span id="profCustomNamesArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+            <h3 style="color:var(--gold);margin:0;">Кастомные имена для эхоконференций</h3>
+          </div>
+          <div id="profCustomNamesBox" class="hidden" style="margin-top:10px;">
+            <div id="profCustomNamesList" style="max-height:260px;overflow-y:auto;border:1px solid var(--border);background:rgba(0,0,0,0.2);"></div>
+          </div>
+        </div>
+
+        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+          <div onclick="toggleCollapseBox('profTplBody', 'profTplArrow')" style="display:flex;align-items:center;cursor:pointer;padding:4px 0;">
+            <span id="profTplArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+            <h3 style="color:var(--gold);margin:0;">Шаблон письма и подписи</h3>
+          </div>
+          <div id="profTplBody" class="hidden" style="margin-top:10px;">
+            <div style="font-size:0.85em;color:var(--muted);margin-bottom:8px;">
+              Доступные теги: <code>&lt;data&gt;</code> — текущая дата, <code>&lt;fdata&gt;</code> — дата письма, <code>&lt;fecho&gt;</code> — эха, <code>&lt;fwho&gt;</code> — автор письма
+            </div>
+            <div style="margin-bottom:8px;">
+              <label style="color:var(--muted);">Приветствие при ответе:</label>
+              <textarea id="tplReplyGreet" rows="2" placeholder="Привет, <fwho>!&#10;<fdata> в <fecho> вы писали:"></textarea>
+            </div>
+            <div style="margin-bottom:8px;">
+              <label style="color:var(--muted);">Приветствие в новом письме:</label>
+              <input id="tplNewGreet" placeholder="Привет, All!" />
+            </div>
+            <div style="margin-bottom:8px;">
+              <label style="color:var(--muted);">Подпись (2-я строка после «--»):</label>
+              <input id="tplSign" placeholder="With best regards, ..." />
+            </div>
+          </div>
+        </div>
+
+        
+        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+          <div onclick="toggleCollapseBox('profCrossBody', 'profCrossArrow')" style="display:flex;align-items:center;cursor:pointer;padding:4px 0;">
+            <span id="profCrossArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+            <h3 style="color:var(--gold);margin:0;">Кросс-постная папка (Фильтры)</h3>
+          </div>
+          <div id="profCrossBody" class="hidden" style="margin-top:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <span style="font-size:0.85em;color:var(--muted);">Макросы: <code>%ME%</code>, <code>%ADDR%</code>, <code>%ALIAS%</code></span>
+              <button type="button" class="primary" onclick="addNewCrosspostFolder()" style="padding:4px 10px;">+ Добавить папку</button>
+            </div>
+            <div id="cpFoldersContainer"></div></div>
+        </div>
+
+        
+        <div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;">
+          <div onclick="toggleCollapseBox('profModBox', 'profModArrow')" style="display:flex;align-items:center;cursor:pointer;padding:4px 0;">
+            <span id="profModArrow" style="color:var(--cyan);font-family:monospace;margin-right:6px;">▶</span>
+            <h3 style="color:var(--gold);margin:0;">Я модератор</h3>
+          </div>
+          <div id="profModBox" class="hidden" style="margin-top:10px;">
+            <div id="profModList" style="max-height:280px;overflow-y:auto;border:1px solid var(--border);background:rgba(0,0,0,0.2);"></div>
+          </div>
+        </div>
+
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <button class="primary" onclick="saveProfile()">Сохранить профиль</button>
+          <button id="btnLogout" onclick="logout()" style="width:auto;background:var(--red,#ff6b6b);color:#0a1124;font-weight:bold;border-color:var(--red,#ff6b6b);">Выход</button>
+        </div>
+      </div>
+    </div>
+    <div id="scoringView" class="hidden">
+  <div class="toolbar"><button type="button" onclick="switchTab('areas')">← Назад</button><b style="color:var(--gold);">Скоринг / Твит</b></div>
+  <div class="card">
+    <div style="color:var(--cyan);font-weight:bold;margin-bottom:8px;">Оформление моих сообщений в списке</div>
+    <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;cursor:pointer;">
+      <input type="checkbox" id="scOwnBgOn" onchange="saveScoringCfg()" style="width:18px;height:18px;margin:0;" />
+      <span>Выделять мои письма цветом фона</span>
+    </label>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+      <span style="color:var(--muted);">Цвет подсветки:</span>
+      <input type="color" id="scOwnColor" value="#2e8b57" onchange="saveScoringCfg()" style="width:44px;height:28px;padding:1px;margin:0;" />
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;margin-bottom:4px;cursor:pointer;">
+      <input type="checkbox" id="scOwnDimOn" onchange="saveScoringCfg()" style="width:18px;height:18px;margin:0;" />
+      <span>Затенять мои письма (приглушить в списке)</span>
+    </label>
+  </div>
+</div>
+<div id="faqView" class="hidden">
+  <div class="toolbar"><button type="button" onclick="switchTab('areas')">← Назад</button><b style="color:var(--gold);">FAQ — Частые вопросы</b></div>
+  <div class="card" id="faqContent" style="padding:0;overflow:hidden;"></div>
+</div>
+<div id="searchView" class="hidden">
+  <div class="toolbar"><button type="button" onclick="closeSearchView()">← Назад</button><b style="color:var(--gold);">Поиск по сообщениям</b></div>
+  <div class="card">
+    <div style="display:flex;gap:6px;margin-bottom:8px;">
+      <input id="srchQuery" placeholder="Текст для поиска..." style="flex:1;margin:0;" onkeydown="if(event.key==='Enter')runGlobalSearch()" />
+      <button type="button" class="primary" onclick="runGlobalSearch()" style="margin:0;">Найти</button>
+    </div>
+    <div style="margin-bottom:8px;padding:6px 8px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:4px;">
+      <div style="color:var(--cyan);font-size:0.88em;margin-bottom:4px;">Искать в полях:</div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchF_from" checked style="width:auto;margin:0;"> От</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchF_to" checked style="width:auto;margin:0;"> Кому</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchF_subj" checked style="width:auto;margin:0;"> Тема</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchF_body" checked style="width:auto;margin:0;"> Письма</label>
+      </div>
+    </div>
+    <div style="margin-bottom:8px;padding:6px 8px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:4px;">
+      <div style="color:var(--cyan);font-size:0.88em;margin-bottom:4px;">Доп. параметры:</div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_nm" checked style="width:auto;margin:0;"> Поиск в нетмейле</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_out" style="width:auto;margin:0;"> Исходящих</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_sent" checked style="width:auto;margin:0;"> Отправленных</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_del" style="width:auto;margin:0;"> Удаленных</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_draft" style="width:auto;margin:0;"> Черновиках</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;"><input type="checkbox" id="srchS_footer" style="width:auto;margin:0;"> Ниже подписи / тирлайна</label>
+        <label style="display:inline-flex;align-items:center;gap:4px;margin:0;cursor:pointer;color:var(--gold);"><input type="checkbox" id="srchOnlyStars" style="width:auto;margin:0;"> Со звёздами &le; <select id="srchMinStars" onclick="event.stopPropagation()" style="width:auto;margin:0;padding:1px 4px;"><option value="1">1★</option><option value="2">2★</option><option value="3">3★</option><option value="4">4★</option><option value="5">5★</option></select></label>
+      </div>
+      <div style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--border);display:flex;flex-direction:column;gap:6px;">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:var(--gold);">
+          <input type="checkbox" id="srchSaveVirt" onchange="document.getElementById('srchVirtNameWrap').classList.toggle('hidden', !this.checked)" style="width:auto;margin:0;"> Сохранить поиск как виртуальную эху
+        </label>
+        <div id="srchVirtNameWrap" class="hidden" style="display:flex;gap:6px;align-items:center;">
+          <input id="srchVirtName" placeholder="Название виртуальной папки (например: ВАЖНОЕ)" style="flex:1;margin:0;padding:5px 8px;" />
+          <button type="button" onclick="saveSearchAsVirtualArea()" style="margin:0;">Сохранить папку</button>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;color:var(--cyan);">
+          <input type="checkbox" id="srchAdvCond" onchange="toggleSearchAdvRules(this.checked)" style="width:auto;margin:0;"> Настройка всех условий
+        </label>
+        <div id="srchAdvBox" class="hidden" style="padding:6px;background:rgba(0,0,0,0.22);border:1px solid var(--border);border-radius:4px;">
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;">
+            <span style="font-size:0.85em;color:var(--muted);">Совпадение правил:</span>
+            <select id="srchAdvLogic" style="width:auto;margin:0;padding:3px 6px;"><option value="AND">И (все условия)</option><option value="OR">ИЛИ (любое)</option></select>
+            <button type="button" onclick="addCpRuleRow(document.getElementById('srchAdvRulesList'))" style="margin:0;padding:3px 8px;font-size:0.85em;">+ Условие</button>
+          </div>
+          <div id="srchAdvRulesList"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="card" id="srchResultsList" style="padding:0;"></div>
+</div>
+<div id="helpView" class="hidden">
+      <div class="card" style="line-height:1.55;">
+        <h3 style="color:var(--gold);margin-top:0;">Справка по управлению GoldWeb</h3>
+        <div id="helpContent"></div>
+      </div>
+    </div>
+    <div id="aboutView" class="hidden">
+      <div class="card" style="text-align:center;padding:24px 16px;line-height:1.5;">
+        <div id="aboutTitle" style="color:var(--gold);font-size:1.35em;font-weight:bold;"></div>
+        <div style="height:2em;"></div>
+        <div id="aboutSub1" style="color:var(--cyan);font-weight:bold;"></div>
+        <div id="aboutSub2" style="color:var(--text);"></div>
+        <div id="aboutSub3" style="color:var(--gold);margin-top:6px;"></div>
+        <div style="height:2em;"></div>
+        <div id="aboutCopy" style="color:var(--muted);font-size:0.95em;"></div>
+        <div style="height:2em;"></div>
+        <div id="aboutLic1" style="color:var(--text);font-size:0.95em;"></div>
+        <div id="aboutLic2" style="color:var(--muted);font-size:0.92em;margin-top:6px;"></div>
+        <div style="color:var(--muted);font-size:0.92em;margin-top:6px;">
+          <span id="aboutSrcLbl"></span> <a href="https://github.com" target="_blank" rel="noopener" style="color:var(--cyan);text-decoration:underline;">github.com</a>
+        </div>
+        <div style="margin-top:12px;">
+          <a href="#" onclick="event.preventDefault();openLicenseModal()" id="aboutLicLink" style="color:var(--cyan);text-decoration:underline;font-weight:bold;"></a>
+        </div>
+      </div>
+
+      <div id="licenseModal" class="hidden" style="position:fixed;inset:0;background:rgba(5,9,20,0.88);z-index:2000;display:flex;align-items:center;justify-content:center;padding:12px;">
+        <div class="card" style="max-width:760px;width:100%;max-height:86vh;display:flex;flex-direction:column;margin:0;border-color:var(--cyan);">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--border);margin-bottom:8px;">
+            <span style="color:var(--gold);font-weight:bold;">GNU Affero General Public License v3</span>
+            <button type="button" onclick="closeLicenseModal()" style="padding:3px 10px;margin:0;">✕ Закрыть</button>
+          </div>
+          <pre id="licenseTextBox" style="flex:1;overflow:auto;margin:0;white-space:pre-wrap;font-family:monospace;font-size:0.82em;line-height:1.45;color:var(--text);">Загрузка...</pre>
+        </div>
+      </div>
+    </div>
+    <div id="usersView" class="hidden">
+    <div class="card">
+      <h3 style="color:var(--gold);margin-top:0;">Добавить пойнта</h3>
+      <input id="uLogin" placeholder="Логин" />
+      <input id="uPass" placeholder="Пароль" />
+      <input id="uAddr" placeholder="FTN-адрес (2:50/701.3)" />
+      <input id="uName" placeholder="Имя в Fido" />
+      <input id="uOrigin" placeholder="Origin строка" />
+      <div style="display:flex;gap:8px;">
+        <input id="uLevel" type="number" placeholder="Level (например, 0 или 700)" style="flex:1;" />
+        <input id="uGroups" placeholder="Groups через пробел (например, 7 S N)" style="flex:2;" />
+      </div>
+      <label style="display:flex;align-items:center;gap:6px;margin:8px 0;cursor:pointer;">
+        <input type="checkbox" id="uNoOutbound" checked style="width:auto;margin:0;" />
+        Web-режим по умолчанию (nooutbound=true)
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;margin:8px 0;cursor:pointer;color:var(--gold);">
+        <input type="checkbox" id="uIsAdmin" style="width:auto;margin:0;" />
+        Права администратора / сисопа (is_admin)
+      </label>
+      <button class="primary" onclick="createUser()">Создать аккаунт</button>
+    </div>
+    <div id="usersList" class="card"></div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="color:var(--gold);margin:0;">Журнал аудита (goldweb.log)</h3>
+        <button onclick="loadAudit()">↻ Обновить лог</button>
+      </div>
+      <pre id="auditLogBox" style="max-height:240px;overflow:auto;background:#0b1021;padding:8px;border:1px solid var(--border);margin:0;white-space:pre-wrap;"></pre>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — кладжи, Esc — назад</span>
+</footer>
+<script src="/app.js?v=1796670477000"></script>
+<script src="/forward.js?v=1796670477000"></script><script src="/about_guard.js?v=1796670477000"></script><script src="/mob_menu_fix.js?v=1796670477000"></script></body>
+</html>

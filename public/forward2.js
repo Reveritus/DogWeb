@@ -1,3 +1,6 @@
+// Copyright (c) 2023-2026 Oleg Nazaroff 2:50/700
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 const DEFAULT_FWD_TPL = [
   'Forwarding message from %area%.',
   'Originally by: %FromName%, %FromAddr%',
@@ -98,10 +101,17 @@ async function forwardCurrent() {
     .replace(/%subj%/gi, m.subject || '')
     .trim();
 
-  const lines = String(m.message || m.text || '').split(/\r?\n/).filter(l => {
+  const incKludges = (typeof showKludges !== 'undefined' && Boolean(showKludges)) || localStorage.getItem('gw_show_kludges') === '1';
+  const lines = String(m.message || m.text || '').split(/\r?\n/).map(l => {
+    if (l.charCodeAt(0) === 1) return incKludges ? ('@' + l.slice(1)) : null;
     const tr = l.trim();
-    return l.charCodeAt(0) !== 1 && !tr.startsWith('AREA:') && !tr.startsWith('SEEN-BY:') && !/^@(INTL|FMPT|TOPT|MSGID|REPLY|CHRS|PID|TID|TZUTC|RealName|FLAGS|PATH|Via|Forwarded):?/i.test(tr);
-  });
+    const isK = tr.startsWith('AREA:') || tr.startsWith('SEEN-BY:') || /^@(INTL|FMPT|TOPT|MSGID|REPLY|CHRS|PID|TID|TZUTC|RealName|FLAGS|PATH|Via|Forwarded):?/i.test(tr);
+    return (isK && !incKludges) ? null : l;
+  }).filter(l => l !== null);
+  if (incKludges) {
+    if (m.seen_by) lines.push('SEEN-BY: ' + m.seen_by);
+    if (m.path) lines.push('@PATH: ' + m.path);
+  }
 
   const canEcho = Boolean(targetArea && targetArea.can_write !== false && Number(targetArea.id) > 0);
   forwardSourceArea = canEcho ? targetArea : null;

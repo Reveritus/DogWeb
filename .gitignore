@@ -2,9 +2,8 @@
 node_modules/
 *.bak*
 part_*
-goldweb.log
+*.log
 sessions.json
 goldweb.service
-
-jnode_watchdog.sh
-watchdog.log
+*.sh
+*.py
