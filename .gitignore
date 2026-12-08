@@ -8,3 +8,4 @@ goldweb.service
 
 jnode_watchdog.sh
 watchdog.log
+*.py
