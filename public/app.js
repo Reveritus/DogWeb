@@ -1,6 +1,5 @@
-// Copyright (c) 2026 2:50/700
+// Copyright (c) 2023-2026 2:50/700
 // SPDX-License-Identifier: AGPL-3.0-or-later
-
 
 const CP866_TBL = 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмноп░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀рстуфхцчшщъыьэюяЁёЄєЇїЎў°∙·√№¤■\u00a0';
 const CP866_MAP = new Map([...CP866_TBL].map((c, i) => [c, 0x80 + i]));
@@ -96,9 +95,11 @@ function ensureHeaderAndMenuControls() {
   }
   const afInp = document.getElementById('areaFilter');
   if (afInp && !document.getElementById('btnDesktopMsgSearch')) {
-    const w = document.createElement('div'); w.className = 'area-filter-bar'; w.style.cssText = 'display:flex;gap:6px;margin-bottom:8px;align-items:center;';
+//    const w = document.createElement('div'); w.className = 'area-filter-bar'; w.style.cssText = 'display:flex;gap:6px;margin-bottom:8px;align-items:center;';
+const w = document.createElement('div'); w.className = 'area-filter-bar';
     afInp.parentNode.insertBefore(w, afInp); w.appendChild(afInp); afInp.style.marginBottom = '0';
-    const b = Object.assign(document.createElement('button'), { id: 'btnDesktopMsgSearch', type: 'button', textContent: '🔍 Поиск', onclick: openSearchView });
+//    const b = Object.assign(document.createElement('button'), { id: 'btnDesktopMsgSearch', type: 'button', textContent: '🔍 Поиск', onclick: openSearchView });
+const b = Object.assign(document.createElement('button'), { id: 'btnDesktopMsgSearch', type: 'button', textContent: '🔍 Поиск', onclick: () => openSearchView() });
     b.style.cssText = 'margin:0;white-space:nowrap;flex-shrink:0;'; w.appendChild(b);
   }
   if (sm && !document.getElementById('btnMenuScoring')) { const scb = Object.assign(document.createElement('button'), { id: 'btnMenuScoring', type: 'button', textContent: 'Скоринг / Твит', onclick: () => { closeSettingsMenu(); switchTab('scoring'); } }); sm.insertBefore(scb, document.getElementById('btnMenuFilters') || sm.firstChild); }
@@ -265,7 +266,7 @@ function ensureMobTplSelector() {
   if (!fp || document.getElementById('cfgMobTpl')) return;
   const wrap = document.createElement('div');
   wrap.style.cssText = 'margin-top:8px;padding-top:8px;border-top:1px solid var(--border);';
-  wrap.innerHTML = '<div style="color:var(--cyan);font-size:0.85em;margin-bottom:4px;">Мобильный / планшетный шаблон (&le;900px):</div><select id="cfgMobTpl" onchange="saveMobTplSetting()" style="margin:0;"><option value="default">Стандартный (с отступами)</option><option value="edge">На весь экран (без боковых полей)</option><option value="oled">OLED Deep Black (на весь экран)</option><option value="compact">OLED Компактный (уплотнённый)</option></select>';
+  wrap.innerHTML = '<div style="color:var(--cyan);font-size:0.85em;margin-bottom:4px;">Мобильный / планшетный шаблон (&le;900px):</div><select id="cfgMobTpl" onchange="saveMobTplSetting()" style="margin:0;"><option value="default">Десктоп</option><option value="edge">HotdogEd Blue</option><option value="oled">HotdogEd OLED Deep Black</option><option value="compact">HotdogEd OLED Компакт</option></select>';
   fp.appendChild(wrap);
   const sel = document.getElementById('cfgMobTpl');
   if (sel) sel.value = localStorage.getItem('gw_mob_tpl') || 'edge';
@@ -769,7 +770,9 @@ async function backgroundPoll() {
         const lr = Math.max(Number(a.last_read_id || 0), prev ? Number(prev.last_read_id || 0) : 0);
         if (Array.isArray(a.unread_ids)) saveEchoForcedUnreadSet(a.id, new Set(a.unread_ids), true);
         const unread = Math.max(0, Number(a.unread_msgs || 0));
-        if (!prev || Number(prev.unread_msgs || 0) !== unread || Number(prev.total_msgs || 0) !== Number(a.total_msgs || 0) || Number(prev.max_id || 0) !== Number(a.max_id || 0)) {
+//        if (!prev || Number(prev.unread_msgs || 0) !== unread || Number(prev.total_msgs || 0) !== Number(a.total_msgs || 0) || Number(prev.max_id || 0) !== Number(a.max_id || 0)) {
+	  if (!prev || Number(prev.total_msgs || 0) !== Number(a.total_msgs || 0) || Number(prev.max_id || 0) !== Number(a.max_id || 0)) {
+
           areasChanged = true;
         }
         return Object.assign({}, a, { last_read_id: lr, can_write: a.can_write !== false });
@@ -843,9 +846,9 @@ async function backgroundPoll() {
   }
 }
 setInterval(backgroundPoll, 5000);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") setTimeout(backgroundPoll, 400);
-});
+// document.addEventListener("visibilitychange", () => {
+//  if (document.visibilityState === "visible") setTimeout(backgroundPoll, 400);
+// });
 
 async function sha256Hex(str) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
@@ -1036,14 +1039,7 @@ async function reloadAppPage(hardReset) {
   window.location.reload();
 }
 
-function openAbout() {
-    const v = document.getElementById("aboutView");
-    if (v && !document.getElementById("btnAboutBack")) {
-      const tb = document.createElement("div"); tb.className = "toolbar";
-      tb.innerHTML = "<button type=\"button\" id=\"btnAboutBack\" onclick=\"switchTab('areas')\">← Назад</button>";
-      v.insertBefore(tb, v.firstChild);
-    }
-  }
+function openAbout() {}
 
 async function openLicenseModal() {
   const modal = document.getElementById('licenseModal'), box = document.getElementById('licenseTextBox');
@@ -1073,6 +1069,8 @@ async function switchTab(tab) {
     activeDraftId = null;
   }
   hideAllViews();
+// add new
+if (tab !== 'areas') document.body.classList.remove('gw-desk-areas-full');
   saveNavState({ view: tab });
   if (tab === 'areas') { updateOfflineCacheBadge('all'); if (document.getElementById('tabAreas')) document.getElementById('tabAreas').classList.add('active'); document.getElementById('areasView').classList.remove('hidden'); await loadAreas(); }
   else if (tab === 'netmail') { updateOfflineCacheBadge('netmail'); if (document.getElementById('tabNetmail')) document.getElementById('tabNetmail').classList.add('active'); document.getElementById('netmailView').classList.remove('hidden'); await loadNetmail(); setNmFilter('in'); }
@@ -1131,7 +1129,7 @@ async function renderAreas() {
     for (const c of getCrosspostFolders()) {
       const isMe = c.id === 'cp_default' || String(c.name || '').trim().toUpperCase() === 'МНЕ';
       if (!isMe && !showF) continue;
-      const l = [], u = 0; setTimeout(() => getCrosspostMatchesForFolder(c).then(res => { const b = document.getElementById("cpBadge_" + c.id); if (b) { const un = res.filter(isVirtItemUnread).length; b.className = "badge " + (un ? "" : "zero"); b.textContent = (un ? (un + " / ") : "") + res.length; } }).catch(() => {}), 0);
+      const l = await getCrosspostMatchesForFolder(c), u = l.filter(isVirtItemUnread).length;
       vHtml += '<div class="area-row" onclick="openCrosspostArea(\'' + String(c.id).replace(/'/g, "\\'") + '\')" style="background:rgba(92,225,230,0.06);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--cyan);' + (u ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ ' + esc(c.name || 'ПАПКА') + ' ]</div><span class="badge ' + (u ? '' : 'zero') + '">' + (u ? (u + ' / ') : '') + l.length + '</span></div>';
     }
     if (localStorage.getItem('gw_show_starred_folder') === '1') {
@@ -1166,7 +1164,6 @@ async function renderAreas() {
     return '<div class="area-row" onclick="openArea(' + a.id + ')"><div style="flex:1;min-width:0;"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div class="area-name" style="' + (effUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;') + '">' + esc(a.name) + rwTag + modTag + getDeltaTag(a) + '</div><span class="badge ' + (effUnread > 0 ? '' : 'zero') + '">' + effUnread + ' / ' + (a.total_msgs || 0) + '</span></div><div class="area-desc">' + esc(a.description || '') + '</div><div class="area-desc" style="text-align:right;margin-top:2px;">Последнее: ' + ldt + '</div></div></div>';
   }).join('');
 }
-
 
 let pendingTossTimer = null;
 
@@ -1255,6 +1252,8 @@ async function openArea(areaId) {
     const cachedMsgs = await idbGetByArea(numId);
     currentMsgs = await mergePending(numId, cachedMsgs);
     renderAreaMsgs();
+// вставка функции автооткрытия
+    autoOpenLastReadInSplit();
     updateOfflineCacheBadge('echo', numId);
   } catch (e) {}
 
@@ -1264,12 +1263,97 @@ async function openArea(areaId) {
       if (currentArea && Number(currentArea.id) === numId) {
         currentMsgs = await mergePending(numId, fresh);
         renderAreaMsgs();
+// вставка функции автооткрытия
+        autoOpenLastReadInSplit();
         updateOfflineCacheBadge('echo', numId);
       }
   } catch (e) {
     if (!currentMsgs.length) {
       document.getElementById('msgsList').innerHTML = '<div style="padding:12px;color:var(--red);">Ошибка: ' + esc(e.message || String(e)) + '</div>';
     }
+  }
+}
+
+// Автооткрытие последнего прочитанного (или первого) сообщения в режимах split-v / split-h (версия 1)
+//function autoOpenLastReadInSplit() {
+//  const isSplit = document.body.classList.contains('split-v') || document.body.classList.contains('split-h');
+//  if (!isSplit || !currentArea || currentArea.is_drafts || !Array.isArray(currentMsgs) || !currentMsgs.length) return;
+//
+//  const lr = Number(currentArea.last_read_id || 0);
+//  let targetIdx = -1;
+//
+  // Ищем последнее прочитанное сообщение по last_read_id
+//  if (lr > 0) {
+//    targetIdx = currentMsgs.findIndex(m => Number(m.id) === lr);
+//    if (targetIdx < 0) {
+//      for (let i = currentMsgs.length - 1; i >= 0; i--) {
+//        if (Number(currentMsgs[i].id || 0) <= lr) { targetIdx = i; break; }
+//      }
+//    }
+//  }
+  // Если эха ещё не читалась — берём первое сообщение в текущем отсортированном списк
+//  if (targetIdx < 0) {
+//    const firstRow = document.querySelector('#msgsList .msg-row[onclick*="openMessage"]');
+//    const match = (firstRow?.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)/);
+//    targetIdx = match ? Number(match[1]) : 0;
+//  }
+
+//  if (targetIdx >= 0 && targetIdx < currentMsgs.length) {
+//    openMessage(targetIdx, 'echo');
+//  }
+//}
+
+// Автооткрытие последнего прочитанного (или первого) сообщения в режимах split-v / split-h (версия 2, работает и с нетмейлом и с виртуальными эхами)
+function autoOpenLastReadInSplit(forceSource) {
+  const isSplit = document.body.classList.contains('split-v') || document.body.classList.contains('split-h');
+  if (!isSplit) return;
+
+  const isNm = forceSource === 'netmail' || (!currentArea && !document.getElementById('netmailView').classList.contains('hidden'));
+  const list = isNm ? netmailMsgs : currentMsgs;
+  if (!Array.isArray(list) || !list.length) return;
+  if (!isNm && currentArea && currentArea.is_drafts) return;
+
+  let targetIdx = -1;
+
+  if (isNm) {
+    // Для Нетмейла ищем последнее прочитанное письмо из getReadNetmailSet()
+    const readSet = typeof getReadNetmailSet === 'function' ? getReadNetmailSet() : new Set();
+    let maxReadId = 0;
+    list.forEach((m, idx) => {
+      const id = Number(m.id || 0);
+      if (readSet.has(id) && id > maxReadId) { maxReadId = id; targetIdx = idx; }
+    });
+  } else if (currentArea && !currentArea.is_virtual) {
+    // Для обычной эхи ищем по last_read_id
+    const lr = Number(currentArea.last_read_id || 0);
+    if (lr > 0) {
+      targetIdx = list.findIndex(m => Number(m.id) === lr);
+      if (targetIdx < 0) {
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (Number(list[i].id || 0) <= lr) { targetIdx = i; break; }
+        }
+      }
+    }
+  } else {
+    // Для виртуальных папок ([ МНЕ ], [ Отправленные ], [ Избранное ]) ищем последнее прочитанное сообщение
+    for (let i = 0; i < list.length; i++) {
+      if (typeof isVirtualMsgUnread === 'function' && !isVirtualMsgUnread(list[i])) {
+        targetIdx = i;
+        break;
+      }
+    }
+  }
+
+  // Если прочитанных ещё нет — берём первую строку из отрисованного списка
+  if (targetIdx < 0) {
+    const sel = isNm ? '#netmailList .msg-row[onclick*="openMessage"]' : '#msgsList .msg-row[onclick*="openMessage"]';
+    const firstRow = document.querySelector(sel);
+    const match = (firstRow?.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)/);
+    targetIdx = match ? Number(match[1]) : 0;
+  }
+
+  if (targetIdx >= 0 && targetIdx < list.length) {
+    openMessage(targetIdx, isNm ? 'netmail' : 'echo');
   }
 }
 
@@ -1284,7 +1368,7 @@ function renderAreaMsgs() {
   const fmtMsg = (m, idx, indent) => {
     const unread = (currentArea && currentArea.is_virtual) ? isVirtualMsgUnread(m) : isEchoMsgUnread(m, lr, fSet);
     const dt = m.date ? new Date(Number(m.date)).toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
-    const tag = m.is_pending ? '<span style="color:var(--gold,#f5cb5c);font-weight:normal;">⏳Тоссинг</span>' : '';
+    const tag = m.is_pending ? '<span style="color:var(--gold,#f5cb5c);font-weight:normal;">⏳ Тоссинг </span>' : '';
     const realAreaName = m.area_name || (m.echoarea_id ? (areas.find(a => Number(a.id) === Number(m.echoarea_id))?.name || '') : '');
     const isSentNm = Boolean(currentArea && currentArea.id === 'sent' && (m.mode === 'netmail' || String(realAreaName).toUpperCase() === 'NETMAIL'));
     const subjColorStyle = isSentNm ? ' style="color:#ff8fab;"' : '';
@@ -1729,7 +1813,8 @@ function applyServerProfileSettings(u) {
   if (s.echo_names && typeof s.echo_names === 'object') localStorage.setItem('gw_echo_names_' + uid, JSON.stringify(s.echo_names));
   if (s.scoring && typeof s.scoring === 'object') localStorage.setItem('gw_scoring_' + uid, JSON.stringify(s.scoring));
   if (s.stars_map && typeof s.stars_map === 'object') localStorage.setItem('gw_stars_' + uid, JSON.stringify(s.stars_map));
-  if (typeof s.mob_tpl === 'string' && s.mob_tpl) { localStorage.setItem('gw_mob_tpl', s.mob_tpl); if (typeof applyMobTplSetting === 'function') applyMobTplSetting(); }
+  if (typeof s.mob_tpl === 'string' && s.mob_tpl) { localStorage.setItem('gw_mob_tpl', s.mob_tpl); if (typeof applyMobTplSetting === 'function') applyMobTplSetting();
+  if (Array.isArray(s.echo_masks)) localStorage.setItem('gw_echo_masks_' + uid, s.echo_masks.join(', ')); }
 }
 
 
@@ -1945,8 +2030,8 @@ async function openSentArea() {
   try { updateEchoActionBtn(); } catch (e) {}
   hideAllViews(); document.getElementById('areaMsgsView').classList.remove('hidden');
   document.getElementById('currentAreaTitle').textContent = '[ Отправленные ]';
-  currentMsgs = getAllSentSafe(); renderAreaMsgs();
-  currentMsgs = await fetchAndCacheSent(); renderAreaMsgs();
+  currentMsgs = getAllSentSafe(); renderAreaMsgs(); autoOpenLastReadInSplit('echo');
+  currentMsgs = await fetchAndCacheSent(); renderAreaMsgs(); autoOpenLastReadInSplit('echo');
 }
 
 async function openCrosspostArea(folderId) {
@@ -1961,6 +2046,7 @@ async function openCrosspostArea(folderId) {
   document.getElementById('currentAreaTitle').textContent = title;
   currentMsgs = await getCrosspostMatchesForFolder(cfg);
   renderAreaMsgs();
+  autoOpenLastReadInSplit('echo');
 }
 
 async function openDraftsArea() {
@@ -2644,7 +2730,6 @@ async function syncAllOffline() {
   }
 }
 
-function saveReadNetmailSet(setObj) { localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify([...setObj].slice(-500))); updateNetmailBadge(); }
 function getReadNetmailSet() {
   try { return new Set(JSON.parse(localStorage.getItem("gw_read_nm_" + (currentUser ? currentUser.id : 0)) || "[]")); } catch (e) { return new Set(); }
 }
@@ -2770,11 +2855,13 @@ async function loadNetmail() {
     try { idbPutAll("netmail", netmailMsgs); } catch (e) {}
     updateNetmailBadge(netmailMsgs);
     setNmFilter("all");
+    autoOpenLastReadInSplit('netmail');
   } catch (e) {
     if (!netmailMsgs.length) {
       netmailMsgs = await idbGetAll("netmail");
       updateNetmailBadge(netmailMsgs);
       setNmFilter("all");
+      autoOpenLastReadInSplit('netmail');
     }
   }
 }
@@ -2994,6 +3081,8 @@ document.addEventListener('keydown', e => {
 let profSelectedMods = new Set();
 let profCustomNames = {};
 
+
+
 async function openProfile() {
   ['profMainBody', 'profTplBody', 'profCrossBody', 'profModBox', 'profCustomNamesBox'].forEach(id => {
     const el = document.getElementById(id);
@@ -3014,6 +3103,9 @@ async function openProfile() {
     } catch (e) {}
   }
   if (!areas.length && appIsOnline) { try { areas = await api("/api/areas"); } catch (e) {} }
+  if (!areas.length) {
+    try { areas = JSON.parse(localStorage.getItem('gw_areas_cache_' + (currentUser ? currentUser.id : 0)) || '[]'); } catch (e) {}
+  }
   document.getElementById("profName").value = currentUser.ftn_name || "";
   document.getElementById("profOrigin").value = currentUser.origin || "";
   if (document.getElementById("profAliases")) document.getElementById("profAliases").value = getUserAliases().join(", ");
@@ -3022,8 +3114,15 @@ async function openProfile() {
   if (document.getElementById("tplNewGreet")) document.getElementById("tplNewGreet").value = tpl.newGreet;
   if (document.getElementById("tplSign")) document.getElementById("tplSign").value = tpl.sign;
   renderCpFoldersIntoDom(getCrosspostFolders());
-  const roNames = new Set((areas || []).filter(a => a.can_write === false).map(a => String(a.name).toUpperCase()));
-  profSelectedMods = new Set((currentUser.mod_areas || []).map(x => String(x).toUpperCase()).filter(x => !roNames.has(x)));
+
+  // Синхронизируем список модераторских эх строго с [RW] (can_write !== false) и локальным кэшем
+  const rwSet = new Set((areas || []).filter(a => a.can_write !== false).map(a => String(a.name).toUpperCase()));
+  const uid = currentUser ? currentUser.id : 0;
+  let localMods = null;
+  try { localMods = JSON.parse(localStorage.getItem('gw_mod_areas_' + uid) || 'null'); } catch (e) {}
+  const baseMods = Array.isArray(localMods) ? localMods : (currentUser.mod_areas || []);
+  profSelectedMods = new Set(baseMods.map(x => String(x).toUpperCase()).filter(x => !rwSet.size || rwSet.has(x)));
+
   profCustomNames = Object.assign({}, getEchoCustomNamesMap());
   renderProfModAreas();
   renderProfCustomNames();
@@ -3098,10 +3197,11 @@ async function saveProfile() {
     tearline: document.getElementById("tplTearline") ? document.getElementById("tplTearline").value.trim() : 'GoldWeb/jNode'
   };
   const cpFoldersArr = collectCpFoldersFromDomSafe();
-  const roNamesSave = new Set((areas || []).filter(a => a.can_write === false).map(a => String(a.name).toUpperCase()));
-  const mod_areas = [...profSelectedMods].filter(x => !roNamesSave.has(x));
+  const rwSetSave = new Set((areas || []).filter(a => a.can_write !== false).map(a => String(a.name).toUpperCase()));
+  const mod_areas = [...profSelectedMods].filter(x => !rwSetSave.size || rwSetSave.has(x));
 
   localStorage.setItem("gw_aliases_" + uid, aliasesStr);
+  localStorage.setItem("gw_mod_areas_" + uid, JSON.stringify(mod_areas));
   localStorage.setItem('gw_msg_tpl_' + uid, JSON.stringify(msgTplObj));
   saveCrosspostFolders(cpFoldersArr);
   saveEchoCustomNamesMap(profCustomNames);
@@ -3124,8 +3224,10 @@ async function saveProfile() {
       })
     });
     if (r.user) {
-      currentUser = r.user;
+      const latestMods = [...profSelectedMods].filter(x => !rwSetSave.size || rwSetSave.has(x));
+      currentUser = Object.assign({}, r.user, { mod_areas: latestMods });
       localStorage.setItem("gw_user", JSON.stringify(currentUser));
+      localStorage.setItem("gw_mod_areas_" + uid, JSON.stringify(latestMods));
       applyServerProfileSettings(currentUser);
     }
     const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (" → " + currentUser.post_ftn_address) : "";
@@ -3137,39 +3239,39 @@ async function saveProfile() {
 
 
 
-(function gwAutoLandscapeFullscreen() {
-  const isMobLandscape = () => Math.min(window.innerWidth, window.innerHeight) <= 520 && window.innerWidth > window.innerHeight && window.matchMedia("(pointer: coarse)").matches;
-  const syncFsBtn = () => {
-    const sm = document.getElementById("settingsMenu");
-    if (!sm) return;
-    let btn = document.getElementById("btnMenuExitFs");
-    if (!btn) {
-      btn = Object.assign(document.createElement("button"), {
-        id: "btnMenuExitFs", type: "button", textContent: "Обычный экран",
-        onclick: () => { closeSettingsMenu(); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
-      });
-      btn.style.cssText = "text-align:left;width:100%;margin:0;";
-      sm.insertBefore(btn, sm.firstChild);
-    }
-    btn.classList.toggle("hidden", !document.fullscreenElement);
-  };
-  const tryFs = () => {
-    if (document.body.classList.contains("mob-tpl-default")) return;
-    if (isMobLandscape() && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-      document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
-    }
-  };
-  const checkExit = () => {
-    syncFsBtn();
-    if (window.innerHeight > window.innerWidth && document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().catch(() => {});
-    }
-  };
-  document.addEventListener("pointerdown", tryFs, { passive: true });
-  document.addEventListener("fullscreenchange", syncFsBtn);
-  window.addEventListener("orientationchange", () => setTimeout(checkExit, 150));
-  window.addEventListener("resize", checkExit);
-})();
+//(function gwAutoLandscapeFullscreen() {
+//  const isMobLandscape = () => Math.min(window.innerWidth, window.innerHeight) <= 520 && window.innerWidth > window.innerHeight && window.matchMedia("(pointer: coarse)").matches;
+//  const syncFsBtn = () => {
+//    const sm = document.getElementById("settingsMenu");
+//    if (!sm) return;
+//    let btn = document.getElementById("btnMenuExitFs");
+//    if (!btn) {
+//      btn = Object.assign(document.createElement("button"), {
+//        id: "btnMenuExitFs", type: "button", textContent: "Обычный экран",
+//        onclick: () => { closeSettingsMenu(); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
+//      });
+//      btn.style.cssText = "text-align:left;width:100%;margin:0;";
+//      sm.insertBefore(btn, sm.firstChild);
+//    }
+//    btn.classList.toggle("hidden", !document.fullscreenElement);
+//  };
+//  const tryFs = () => {
+//    if (document.body.classList.contains("mob-tpl-default")) return;
+//    if (isMobLandscape() && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+//      document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+//    }
+//  };
+//  const checkExit = () => {
+//    syncFsBtn();
+//    if (window.innerHeight > window.innerWidth && document.fullscreenElement && document.exitFullscreen) {
+//      document.exitFullscreen().catch(() => {});
+//    }
+//  };
+//  document.addEventListener("pointerdown", tryFs, { passive: true });
+//  document.addEventListener("fullscreenchange", syncFsBtn);
+//  window.addEventListener("orientationchange", () => setTimeout(checkExit, 150));
+//  window.addEventListener("resize", checkExit);
+//})();
 
 (function gwAutoLandscapeFullscreen() {
   const isMobLandscape = () => Math.min(window.innerWidth, window.innerHeight) <= 520 && window.innerWidth > window.innerHeight && window.matchMedia("(pointer: coarse)").matches;
@@ -3211,7 +3313,17 @@ function openFaq() {
   if (box) box.innerHTML = items.map(it => '<div class="faq-zebra-item"><div style="color:var(--gold);font-weight:bold;margin-bottom:4px;">В: ' + esc(it.q) + '</div><div style="color:var(--text);">О: ' + esc(it.a) + '</div></div>').join("");
 }
 let srchPrevArea = null, srchResultsCache = [];
-function openSearchView() { srchPrevArea = currentArea; hideAllViews(); document.getElementById("searchView").classList.remove("hidden"); const i = document.getElementById("srchQuery"); if (i) setTimeout(() => i.focus(), 30); }
+//function openSearchView() { srchPrevArea = currentArea; hideAllViews(); document.getElementById("searchView").classList.remove("hidden"); const i = document.getElementById("srchQuery"); if (i) setTimeout(() => i.focus(), 30); }
+// new openSearchView
+function openSearchView() {
+  srchPrevArea = currentArea;
+  hideAllViews();
+  document.body.classList.remove("gw-desk-areas-full");
+  document.getElementById("searchView").classList.remove("hidden");
+  const i = document.getElementById("srchQuery");
+  if (i) setTimeout(() => i.focus(), 30);
+}
+// old closeSearchView - OK
 function closeSearchView() { srchPrevArea && srchPrevArea.id ? openArea(srchPrevArea.id) : switchTab("areas"); }
 function toggleSearchAdvRules(on) {
   const box = document.getElementById("srchAdvBox"), list = document.getElementById("srchAdvRulesList");
@@ -3258,7 +3370,7 @@ async function runGlobalSearch() {
   if (document.getElementById("srchS_draft")?.checked) getAllDraftsSafe().forEach(d => pool.push({ id: d.draft_id, area_name: "ЧЕРНОВИК", from_name: currentUser?.ftn_name || "", to_name: d.to_name, subject: d.subject, message: (d.greet || "") + "\n" + (d.text || ""), date: d.updated_at, _src: "draft" }));
   if (document.getElementById("srchS_del")?.checked) { try { JSON.parse(localStorage.getItem("gw_trash_" + (currentUser ? currentUser.id : 0)) || "[]").forEach(d => pool.push({ id: d.draft_id, area_name: "УДАЛЁННОЕ", from_name: currentUser?.ftn_name || "", to_name: d.to_name, subject: d.subject, message: (d.greet || "") + "\n" + (d.text || ""), date: d.deleted_at || d.updated_at, _src: "trash" })); } catch (e) {} }
   const logic = document.getElementById("srchAdvLogic")?.value || "AND", fF = document.getElementById("srchF_from")?.checked, fT = document.getElementById("srchF_to")?.checked, fS = document.getElementById("srchF_subj")?.checked, fB = document.getElementById("srchF_body")?.checked;
-  const onlySt = Boolean(document.getElementById("srchOnlyStarred") && document.getElementById("srchOnlyStarred").checked), minSt = Number((document.getElementById("srchMaxStars") && document.getElementById("srchMaxStars").value) || 5);
+  const onlySt = Boolean(document.getElementById('srchOnlyStarred')?.checked), minSt = Number(document.getElementById('srchMaxStars')?.value || 5);
   srchResultsCache = pool.filter(it => (!onlySt || (getMsgStars(it) > 0 && getMsgStars(it) <= minSt)) && (!advRules.length || (logic === "AND" ? advRules.every(r => matchCpRule(it, r)) : advRules.some(r => matchCpRule(it, r)))) && (!q || [fF ? it.from_name : "", fT ? it.to_name : "", fS ? it.subject : "", fB ? getSearchableBody(it.message || it.text, document.getElementById("srchS_footer")?.checked) : ""].filter(Boolean).join("\n").toLowerCase().includes(q))).sort((a, b) => Number(b.date || 0) - Number(a.date || 0));
   resBox.innerHTML = srchResultsCache.length ? srchResultsCache.map((m, i) => '<div class="msg-row" onclick="openSearchResult(' + i + ')"><div style="overflow:hidden;text-overflow:ellipsis;flex:1;"><div class="msg-subj">' + esc(m.subject || "(без темы)") + ' <span style="color:var(--cyan);font-size:0.85em;">[' + esc(m.area_name || "") + ']</span></div><div class="area-desc">' + esc(m.from_name || "") + ' → ' + esc(m.to_name || "") + '</div></div><div class="area-desc">' + (m.date ? new Date(Number(m.date)).toLocaleString("ru-RU", { day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit" }) : "") + '</div></div>').join("") : '<div style="padding:12px;color:var(--muted);">Ничего не найдено.</div>';
 }
@@ -3458,6 +3570,7 @@ function openStarredArea() {
   echoThreadMode = false;
   renderAreaMsgs();
   echoThreadMode = prevThreadMode;
+  autoOpenLastReadInSplit('echo');
 }
 
 (function initSplitViewFeature() {
@@ -3510,8 +3623,23 @@ function openStarredArea() {
     distributeSplitPanes();
   }
 
+//  function keepLeftPaneVisible(forceId) {
+//    if (curMode === "full") return;
+//    const lIds = getLeftIds();
+//    if (forceId && lIds.includes(forceId)) lastLeftId = forceId;
+//    if (!lIds.includes(lastLeftId)) lastLeftId = "areasView";
+//    lIds.forEach(id => {
+//      const el = document.getElementById(id);
+//      if (el) el.classList.toggle("hidden", id !== lastLeftId);
+//    });
+//  }
+
+// replace keepLeftPanelVisible
   function keepLeftPaneVisible(forceId) {
-    if (curMode === "full") return;
+    if (curMode === "full") {
+      document.body.classList.remove("gw-desk-areas-full");
+      return;
+    }
     const lIds = getLeftIds();
     if (forceId && lIds.includes(forceId)) lastLeftId = forceId;
     if (!lIds.includes(lastLeftId)) lastLeftId = "areasView";
@@ -3519,7 +3647,11 @@ function openStarredArea() {
       const el = document.getElementById(id);
       if (el) el.classList.toggle("hidden", id !== lastLeftId);
     });
+    const rightPane = document.getElementById("splitRightPane");
+    const hasRight = rightPane && [...rightPane.children].some(el => !el.classList.contains("hidden") && !el.classList.contains("gw-temp-hide"));
+    document.body.classList.toggle("gw-desk-areas-full", lastLeftId === "areasView" && !hasRight);
   }
+// replace end keepLeftPanelVisible
 
   window.applyViewMode = function(mode) {
     ensureSplitDom();
@@ -3568,7 +3700,7 @@ function openStarredArea() {
   const origSwitchTab = window.switchTab;
   if (typeof origSwitchTab === "function") {
     window.switchTab = function(tab) {
-      if (tab === "areas") lastLeftId = "areasView"; const map = { areas: "areasView", netmail: "netmailView" };
+      const map = { areas: "areasView", netmail: "netmailView" };
       if (map[tab]) keepLeftPaneVisible(map[tab]);
       return origSwitchTab.apply(this, arguments);
     };
@@ -3712,1007 +3844,6 @@ window.addEventListener("resize", fitSettingsMenuViewport);
       ab.style.bottom = Math.max(8, window.innerHeight - r.bottom) + "px";
       ab.style.top = "auto";
       ab.style.zIndex = "300";
-    }
-  };
-})();
-
-/* === GW CLEAN EXTENSION: BLOCK 2 (HEADER, CACHE, MOBILE SEARCH) === */
-(function initGwBlock2() {
-  const isMob = () => window.innerWidth <= 900 || window.matchMedia('(pointer: coarse)').matches;
-  const isMobTpl = () => isMob() && !document.body.classList.contains('mob-tpl-default');
-  const isVis = id => { const el = document.getElementById(id); return Boolean(el && !el.classList.contains('hidden')); };
-  const SVC_IDS = ['aboutView', 'helpView', 'faqView', 'profileView', 'areafixView', 'outboxView', 'usersView', 'searchView', 'scoringView'];
-
-  window.syncGoldWebUiState = function() {
-    const inCompose = isMobTpl() && isVis('composeView');
-    document.body.classList.toggle('gw-compose-full', inCompose);
-    document.getElementById('btnMobCompose')?.classList.toggle('gw-hide-in-compose', inCompose);
-    document.getElementById('btnMobSaveSend')?.classList.toggle('hidden', !inCompose);
-    document.getElementById('btnMobDiscard')?.classList.toggle('hidden', !inCompose);
-
-    const main = document.querySelector('main'), rightPane = document.getElementById('splitRightPane');
-    let activeSvc = null;
-    for (const id of SVC_IDS) {
-      const el = document.getElementById(id);
-      if (!el) continue;
-      if (!el.classList.contains('hidden')) {
-        activeSvc = id;
-        if (main && el.parentElement !== main) main.insertBefore(el, main.firstChild);
-        el.style.cssText = 'display:block !important;width:100% !important;flex:1 1 auto !important;overflow-y:auto !important;z-index:85 !important;';
-      } else if (rightPane && el.parentElement === main) {
-        el.style.removeProperty('display');
-        rightPane.appendChild(el);
-      }
-    }
-    const hideSplits = Boolean(activeSvc);
-    ['splitLeftPane', 'splitResizer', 'splitRightPane'].forEach(id => document.getElementById(id)?.classList.toggle('gw-temp-hide', hideSplits));
-
-    const inAreasRoot = isMobTpl() && !hideSplits && !inCompose && isVis('areasView') && !isVis('areaMsgsView') && !isVis('netmailView');
-    document.body.classList.toggle('gw-mob-areas-full', inAreasRoot);
-    if (inAreasRoot) {
-      currentArea = null;
-      saveNavState({ view: 'areas' });
-      updateOfflineCacheBadge('all');
-    }
-
-    const areaEl = document.getElementById('gwMobBrandArea'), arrowEl = document.getElementById('gwMobBrandArrowSvg');
-    let lbl = '';
-    if (isMobTpl()) {
-      const map = { aboutView: 'О программе', helpView: 'Помощь', faqView: 'FAQ', profileView: 'Профиль', areafixView: 'Подписка', searchView: 'Поиск', scoringView: 'Скоринг' };
-      if (activeSvc && map[activeSvc]) lbl = map[activeSvc];
-      else if (inAreasRoot) lbl = 'Все эхи';
-      else if (isVis('netmailView') || (inCompose && composeMode === 'netmail')) lbl = 'NETMAIL';
-      else if (currentArea?.name) lbl = currentArea.name;
-      else if (isVis('readView')) lbl = 'NETMAIL';
-    }
-    if (areaEl) { areaEl.textContent = lbl; areaEl.classList.toggle('hidden', !lbl); }
-    if (arrowEl) arrowEl.classList.toggle('gw-hide-root-arrow', inAreasRoot || !lbl);
-  };
-
-  function setupHeaderDom() {
-    const hdr = document.querySelector('header'), brand = hdr?.querySelector('.brand'), sb = document.getElementById('btnMobSearch');
-    const np = document.getElementById('netStatus'), sy = document.getElementById('btnSyncOffline');
-    if (hdr && np && sy && !document.getElementById('gwStatusCacheCol')) {
-      const col = Object.assign(document.createElement('div'), { id: 'gwStatusCacheCol' });
-      np.parentNode.insertBefore(col, np); col.append(np, sy);
-      sy.onclick = e => { e.stopPropagation(); syncAllOffline(); };
-    }
-    // brand handled by initDirectBrandAndAbout
-    if (hdr && sb && !document.getElementById('btnMobCompose')) {
-      const env = Object.assign(document.createElement('button'), { id: 'btnMobCompose', type: 'button', innerHTML: '<svg viewBox="0 0 24 24" width="34" height="34" fill="none"><rect x="1.5" y="4" width="21" height="16" rx="2.5" fill="var(--text, #d8e2ff)" stroke="#000000" stroke-width="2.2"/><path d="M2.2 19.2 L9.5 12.2 M21.8 19.2 L14.5 12.2" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/><path d="M2.2 4.8 L10.7 12.8 Q12 14 13.3 12.8 L21.8 4.8" fill="var(--text, #d8e2ff)" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/></svg>', onclick: e => { e.stopPropagation(); if (isVis('readView')) replyCurrent(); else openComposer(isVis('areaMsgsView') && currentArea && !currentArea.is_virtual && currentArea.can_write !== false ? 'echo' : 'netmail', null); } });
-      const sav = Object.assign(document.createElement('button'), { id: 'btnMobSaveSend', type: 'button', className: 'hidden', innerHTML: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>', onclick: e => { e.stopPropagation(); submitMessage(); } });
-      const dsc = Object.assign(document.createElement('button'), { id: 'btnMobDiscard', type: 'button', className: 'hidden', innerHTML: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>', onclick: e => { e.stopPropagation(); if (window.gwDiscardComposeWithoutDraft) window.gwDiscardComposeWithoutDraft(e); else cancelCompose(); } });
-      sb.parentNode.insertBefore(env, sb); sb.parentNode.insertBefore(sav, sb); sb.parentNode.insertBefore(dsc, sb);
-      sb.onclick = e => { e.stopPropagation(); openSearchView(); };
-    }
-  }
-  document.addEventListener('DOMContentLoaded', setupHeaderDom);
-  if (document.readyState !== 'loading') setupHeaderDom();
-})();
-
-/* === GW CLEAN EXTENSION: BLOCK 3 (SPLIT, ACTIVE ROW, SWIPES, LAYOUT) === */
-(function initGwBlock3() {
-  const isMob = () => window.innerWidth <= 900 || window.matchMedia('(pointer: coarse)').matches;
-  const isMobTpl = () => isMob() && !document.body.classList.contains('mob-tpl-default');
-  const isMobSplit = () => isMobTpl() && (document.body.classList.contains('split-h') || document.body.classList.contains('split-v'));
-  const isPortraitPhone = () => (Math.min(window.innerWidth, screen.width || 999) <= 900) && (window.innerHeight > window.innerWidth) && window.matchMedia('(pointer: coarse)').matches;
-  const isVis = id => { const el = document.getElementById(id); return Boolean(el && !el.classList.contains('hidden')); };
-
-  // Пункты 1, 5: Форматирование списка в split-h, удаление вкладок Нетмейла только на мобиле, серое выделение активной строки
-  window.gwFormatListAndActive = function() {
-    const mob = isMobTpl();
-    ['nmTabAll', 'nmTabIn', 'nmTabOut', 'nmTabThreads'].forEach(id => document.getElementById(id)?.classList.toggle('hidden', mob));
-    const isH2 = isMob() && document.body.classList.contains('split-h');
-    const stripA = s => String(s || '').replace(/\(\s*\d+:\d+\/\d+(?:\.\d+)?(?:@[^)]+)?\s*\)/g, '').replace(/\b\d+:\d+\/\d+(?:\.\d+)?(?:@\S+)?/g, '').replace(/\s{2,}/g, ' ').trim();
-    if (isH2) {
-      document.querySelectorAll('#msgsList .msg-row, #netmailList .msg-row').forEach(row => {
-        if (row.dataset.gwSplith2 === '1') return;
-        const subjEl = row.querySelector('.msg-subj'), descEls = row.querySelectorAll('.area-desc');
-        if (!subjEl || descEls.length < 2) return;
-        let dt = descEls[descEls.length - 1].textContent.trim();
-        const om = (row.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)\s*,\s*['"](echo|netmail)['"]/);
-        if (om) {
-          const list = om[2] === 'netmail' ? (netmailMsgs || []) : (currentMsgs || []);
-          const ts = Number(list[Number(om[1])]?.date || 0);
-          if (ts) { const d = new Date(ts < 1e12 ? ts * 1000 : ts); if (!isNaN(d.getTime())) dt = d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
-        }
-        const pts = (descEls[0].textContent || '').split(/→|->/), fn = stripA(pts[0]), tn = stripA(pts.slice(1).join('→'));
-        row.dataset.gwSplith2 = '1';
-        row.style.cssText += ';display:flex !important;flex-direction:column !important;align-items:stretch !important;gap:2px !important;';
-        const tL = Object.assign(document.createElement('div'), { style: 'display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;min-width:0;' });
-        subjEl.style.cssText = 'flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;';
-        const dS = Object.assign(document.createElement('span'), { className: 'area-desc', textContent: dt, style: 'flex:0 0 auto;white-space:nowrap;margin-left:auto;text-align:right;font-variant-numeric:tabular-nums;min-width:16.5ch;' });
-        tL.append(subjEl, dS);
-        const bL = Object.assign(document.createElement('div'), { className: 'area-desc', textContent: tn ? (fn + ' -> ' + tn) : fn, style: 'width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;' });
-        row.innerHTML = ''; row.append(tL, bL);
-      });
-    }
-    document.querySelectorAll('#msgsList .msg-row.gw-active-msg, #netmailList .msg-row.gw-active-msg').forEach(el => {
-      el.classList.remove('gw-active-msg'); el.style.removeProperty('background'); el.style.removeProperty('background-color'); el.style.removeProperty('color');
-      el.querySelectorAll('*').forEach(c => c.style.removeProperty('color'));
-    });
-    const idx = typeof currentMsgIdx === 'number' ? currentMsgIdx : -1;
-    if (idx >= 0 && (document.body.classList.contains('split-h') || document.body.classList.contains('split-v'))) {
-      const ar = document.querySelector((currentArea ? '#msgsList' : '#netmailList') + ' .msg-row[onclick*="openMessage(' + idx + ',"]');
-      if (ar) {
-        const isOled = document.body.classList.contains('mob-tpl-oled') || document.body.classList.contains('mob-tpl-compact');
-        const bg = isOled ? '#7a7a7a' : '#8a93a6';
-        ar.classList.add('gw-active-msg');
-        ar.style.setProperty('background', bg, 'important'); ar.style.setProperty('background-color', bg, 'important'); ar.style.setProperty('color', '#000000', 'important');
-        ar.querySelectorAll('*').forEach(c => c.style.setProperty('color', '#000000', 'important'));
-        ar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }
-    }
-  };
-
-  // Пункт 13: Фиксируем Раздел 2, убираем кнопку Раздел 1/2 и скрываем Вертикально в портретном режиме телефона
-  function updateLayoutMenu() {
-    localStorage.setItem('gw_split_type', '2');
-    document.getElementById('btnMenuSplitType')?.remove();
-    const port = isPortraitPhone();
-    const vb = document.getElementById('btnMenuViewMode');
-    if (vb && port && localStorage.getItem('gw_view_mode') === 'split-v') applyViewMode('split-h');
-    document.querySelectorAll('#layoutSubmenu button').forEach(b => {
-      if (/вертикальн/i.test(b.textContent || '')) b.style.setProperty('display', port ? 'none' : '', 'important');
-    });
-  }
-  const _origCycle = window.cycleViewMode;
-  window.cycleViewMode = function() {
-    if (isPortraitPhone()) { applyViewMode((localStorage.getItem('gw_view_mode') || 'full') === 'full' ? 'split-h' : 'full'); updateLayoutMenu(); return; }
-    if (_origCycle) _origCycle.apply(this, arguments); updateLayoutMenu();
-  };
-  window.addEventListener('resize', updateLayoutMenu);
-
-  // Пункты 3, 12, 14: Клик только по шапке .brand возвращает в "Все эхи", свайп закрывает поиск
-  document.addEventListener('click', e => {
-    if (e.target?.closest?.('#btnLayoutSubmenu, #btnSettings')) setTimeout(updateLayoutMenu, 0);
-    if (!e.target?.closest?.('header .brand') || !isMobTpl()) return;
-    e.preventDefault(); e.stopImmediatePropagation();
-    if (isVis('composeView')) { cancelCompose(); return; }
-    ['areaMsgsView', 'netmailView', 'readView', 'searchView', 'faqView', 'helpView', 'aboutView', 'profileView', 'areafixView', 'scoringView'].forEach(id => document.getElementById(id)?.classList.add('hidden'));
-    document.getElementById('areasView')?.classList.remove('hidden');
-    window.syncGoldWebUiState();
-  }, true);
-
-  // Пункты 6, 14: Свайп по визуальному списку строк в split-режиме (без двойного прыжка) и закрытие поиска свайпом
-  let sx = 0, sy = 0, swMode = '';
-  document.addEventListener('touchstart', e => {
-    if (e.touches.length !== 1) { swMode = ''; return; }
-    if (isMobTpl() && isVis('searchView')) { swMode = 'search'; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
-    else if (isMobSplit() && e.target?.closest?.('#readView')) { swMode = 'read'; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
-    else swMode = '';
-  }, { passive: true, capture: true });
-
-  document.addEventListener('touchend', e => {
-    if (!swMode || !sx || e.changedTouches.length !== 1) return;
-    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy, mode = swMode;
-    sx = 0; sy = 0; swMode = '';
-    if (Math.abs(dx) < 55 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
-    e.stopImmediatePropagation();
-    if (mode === 'search' && dx < 0) { switchTab('areas'); return; }
-    if (mode === 'read') {
-      const vis = [...document.querySelectorAll((currentArea ? '#msgsList' : '#netmailList') + ' .msg-row[onclick*="openMessage"]')].map(r => Number((r.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)/)?.[1] ?? -1)).filter(i => i >= 0);
-      if (vis.length) {
-        const p = vis.indexOf(currentMsgIdx);
-        const nextPos = Math.min(vis.length - 1, Math.max(0, (p < 0 ? 0 : p) + (dx > 0 ? 1 : -1)));
-        openMessage(vis[nextPos], currentArea ? 'echo' : 'netmail');
-      }
-    }
-  }, { passive: true, capture: true });
-})();
-
-/* === GW CLEAN EXTENSION: BLOCK 4 (FORWARD KLUDGES, UNREAD, UNDO, HOOKS) === */
-(function initGwBlock4() {
-  const _origRenderAreaMsgs = window.renderAreaMsgs;
-  window.renderAreaMsgs = function() {
-    const r = _origRenderAreaMsgs ? _origRenderAreaMsgs.apply(this, arguments) : undefined;
-    window.gwFormatListAndActive();
-    return r;
-  };
-
-  const _origRenderNetmail = window.renderNetmail;
-  window.renderNetmail = function() {
-    if (window.innerWidth <= 900 || window.matchMedia('(pointer: coarse)').matches) nmFilterMode = 'all';
-    const r = _origRenderNetmail ? _origRenderNetmail.apply(this, arguments) : undefined;
-    window.gwFormatListAndActive();
-    return r;
-  };
-
-  const _origOpenMsg = window.openMessage;
-  window.openMessage = async function(idx, source) {
-    const r = _origOpenMsg ? await _origOpenMsg.apply(this, arguments) : undefined;
-    const tb = document.querySelector('#readView .toolbar');
-    if (tb && !document.getElementById('btnReadForward')) {
-      const btn = Object.assign(document.createElement('button'), { id: 'btnReadForward', type: 'button', textContent: 'Переслать', onclick: () => window.forwardCurrent() });
-      const rep = [...tb.querySelectorAll('button')].find(b => /ответить/i.test(b.textContent));
-      rep && rep.nextSibling ? tb.insertBefore(btn, rep.nextSibling) : tb.appendChild(btn);
-    }
-    if (currentArea && !currentArea.is_virtual && Array.isArray(areas)) {
-      const aObj = areas.find(a => Number(a.id) === Number(currentArea.id));
-      const fSet = getEchoForcedUnreadSet(currentArea.id);
-      if (aObj && Array.isArray(currentMsgs)) aObj.unread_msgs = currentMsgs.filter(x => isEchoMsgUnread(x, aObj.last_read_id, fSet)).length;
-      renderAreaMsgs(); renderAreas();
-    } else if (!currentArea) { renderNetmail(); renderAreas(); }
-    window.gwFormatListAndActive(); window.syncGoldWebUiState();
-    return r;
-  };
-
-  // Пункт 17: Пересылка с клуджами исходного сообщения при включённых клуджах
-  window.forwardCurrent = function() {
-    const m = currentMsgs.at(currentMsgIdx); if (!m) return;
-    const incK = Boolean(showKludges) || localStorage.getItem('gw_show_kludges') === '1';
-    const srcArea = m.area_name || (currentArea ? currentArea.name : 'NETMAIL');
-    const hdr = ['Forwarding message from ' + srcArea + '.', 'Originally by: ' + (m.from_name || '') + ', ' + (m.from_ftn_addr || m.from_address || ''), 'Original date: ' + (m.date ? new Date(Number(m.date)).toLocaleString('ru-RU') : ''), 'Subject: ' + (m.subject || ''), '***'].join('\n');
-    const rawLines = String(m.message || m.text || '').split(/\r?\n/);
-    const outLines = [];
-    if (incK && m.msgid && !rawLines.some(x => /MSGID:/i.test(x))) outLines.push('@MSGID: ' + m.msgid);
-    for (const l of rawLines) {
-      if (l.charCodeAt(0) === 1) { if (incK) outLines.push('@' + l.slice(1)); continue; }
-      const tr = l.trim();
-      const isK = tr.startsWith('AREA:') || tr.startsWith('SEEN-BY:') || /^@(INTL|FMPT|TOPT|MSGID|REPLY|CHRS|PID|TID|TZUTC|RealName|FLAGS|PATH|Via|Forwarded):?/i.test(tr);
-      if (isK && !incK) continue;
-      outLines.push(l);
-    }
-    if (incK) { if (m.seen_by) outLines.push('SEEN-BY: ' + m.seen_by); if (m.path) outLines.push('@PATH: ' + m.path); }
-    const canEcho = Boolean(currentArea && !currentArea.is_virtual && currentArea.can_write !== false && Number(currentArea.id) > 0);
-    openComposer(canEcho ? 'echo' : 'netmail', null);
-    document.getElementById('composeTitle').textContent = canEcho ? ('Пересылка в ' + currentArea.name) : 'Пересылка в Netmail';
-    document.getElementById('compToName').value = canEcho ? 'All' : '';
-    document.getElementById('compSubj').value = /^Fwd:/i.test(m.subject || '') ? m.subject : ('Fwd: ' + (m.subject || ''));
-    if (document.getElementById('compGreetInput')) document.getElementById('compGreetInput').value = '';
-    const ta = document.getElementById('compText'); if (ta) { ta.classList.add('hidden'); ta.value = ''; }
-    replyQuoteBlocks = [{ type: 'quote', text: hdr, reply: '' }, { type: 'quote', text: outLines.join('\n'), reply: '' }];
-    renderQuoteBlocks();
-  };
-
-  // Пункты 18, 21: Прямая кнопка "Пометить новым"
-  window.markCurrentUnread = async function(e) {
-    if (e?.stopPropagation) e.stopPropagation();
-    const m = currentMsgs.at(currentMsgIdx); if (!m) return;
-    if (!currentArea || m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL') {
-      const s = getReadNetmailSet(); s.delete(Number(m.id)); saveReadNetmailSet(s);
-      renderNetmail(); renderAreas();
-    } else {
-      const aId = Number(m.echoarea_id || currentArea.id), fSet = getEchoForcedUnreadSet(aId);
-      fSet.add(Number(m.id)); saveEchoForcedUnreadSet(aId, fSet);
-      const aObj = areas.find(x => Number(x.id) === aId);
-      const newLr = (Number(aObj?.last_read_id || currentArea.last_read_id || 0) >= Number(m.id)) ? Math.max(0, Number(m.id) - 1) : Number(aObj?.last_read_id || currentArea.last_read_id || 0);
-      if (aObj) { aObj.last_read_id = newLr; aObj.unread_msgs = currentMsgs.filter(x => isEchoMsgUnread(x, newLr, fSet)).length; }
-      currentArea.last_read_id = newLr;
-      if (appIsOnline) await api('/api/areas/' + aId + '/read', { method: 'POST', body: JSON.stringify({ last_id: newLr, unread_ids: [...fSet], force_reset: true }) }).catch(() => {});
-      renderAreaMsgs(); renderAreas();
-    }
-    showToast('Сообщение отмечено как новое');
-  };
-
-  const _origHideAll = window.hideAllViews;
-  window.hideAllViews = function() { const r = _origHideAll ? _origHideAll.apply(this, arguments) : undefined; window.syncGoldWebUiState(); return r; };
-  const _origSwitchTab = window.switchTab;
-  window.switchTab = async function(tab) { const r = _origSwitchTab ? await _origSwitchTab.apply(this, arguments) : undefined; window.syncGoldWebUiState(); return r; };
-  const _origOpenComp = window.openComposer;
-  window.openComposer = function() {
-    const r = _origOpenComp ? _origOpenComp.apply(this, arguments) : undefined; window.syncGoldWebUiState();
-    const cv = document.getElementById('composeView');
-    if (cv) { cv.classList.remove('gw-slide-in'); void cv.offsetWidth; cv.classList.add('gw-slide-in'); }
-    return r;
-  };
-  const _origOpenSearch = window.openSearchView;
-  window.openSearchView = function() {
-    const r = _origOpenSearch ? _origOpenSearch.apply(this, arguments) : undefined; window.syncGoldWebUiState();
-    const inp = document.querySelector('#searchView input[type="text"], #searchView input:not([type])');
-    if (inp) inp.placeholder = 'Поиск по сообщениям...';
-    return r;
-  };
-  const _origModCb = window.onToggleModAreaCb;
-  window.onToggleModAreaCb = function() { if (_origModCb) _origModCb.apply(this, arguments); if (typeof saveProfile === 'function') saveProfile(); };
-  window.gwDiscardComposeWithoutDraft = async function(e) {
-    if (e) e.stopPropagation();
-    if (!confirm('Точно удалить черновик навсегда?')) return;
-    if (activeDraftId) { await idbDeleteDraft(activeDraftId); activeDraftId = null; }
-    replyQuoteBlocks = []; document.getElementById('composeView')?.classList.add('hidden'); window.syncGoldWebUiState();
-    if (currentArea?.is_drafts) openDraftsArea();
-  };
-  document.addEventListener('DOMContentLoaded', () => {
-    const b = document.getElementById('btnReadMarkUnread'); if (b) b.onclick = window.markCurrentUnread;
-    window.syncGoldWebUiState();
-  });
-})();
-
-/* === GW HOTFIX: HARD RELOAD BUTTON IN MAIN MENU & SUBMENU Z-INDEX === */
-(function fixMenuZAndReloadBtn() {
-  const addDirectReload = () => {
-    const sm = document.getElementById('settingsMenu');
-    if (sm && !document.getElementById('btnDirectHardReload')) {
-      const btn = Object.assign(document.createElement('button'), {
-        id: 'btnDirectHardReload',
-        type: 'button',
-        textContent: 'Полное обновление',
-        onclick: e => { e.stopPropagation(); closeSettingsMenu(); reloadAppPage(true); }
-      });
-      btn.style.cssText = 'text-align:left;width:100%;margin:0;color:var(--gold,#f5cb5c);font-weight:bold;';
-      sm.appendChild(btn);
-    }
-    ['aboutSubmenu', 'layoutSubmenu'].forEach(id => {
-      const sub = document.getElementById(id);
-      if (sub) sub.style.setProperty('z-index', '100005', 'important');
-    });
-  };
-  document.addEventListener('DOMContentLoaded', addDirectReload);
-  if (document.readyState !== 'loading') addDirectReload();
-})();
-
-/* === GW CLEAN: ABOUT & SUBMENU FIX === */
-(function initAboutAndSubmenus() {
-  const key = Uint8Array.of(82, 106, 174, 154, 136, 45, 58, 183, 35, 30, 131, 156, 93, 56, 171, 55);
-  const pairs = [
-    ["PhzazdVJZP0KNw==", "GBHZ3PZ4b6kQY/72"],
-    ["PhzazdVOeOtX", "GRfR1+94eakjNrmyUyLkJ0CcBWJf4vl8"],
-    ["PhzazdVOeOtU", "jv9lCHGh3AK26/AWjYFPkK4/p9mRXBbJL4IGP+iPWQA/TuBINe2debzjMnaioWRB37zlOE19Beg2UpU="],
-    ["PhzazdVOeOtV", "CBfb3M5qfqVGHrmoSSjoYWKPRkdCob1Y+MYyOeWEWPHW0Qa2rxMN729W34bMyDTWL95/OEF9C+kCUp7mX1Cq0U49pPqwUx369qKx"],
-    ["PhzazdVeYvkf", "HBHFwdN0auEScvilFXD2cR3dCDohv6s52c4lMayuFave7Dr+5x0fkzMCn5EsQA=="],
-    ["PhzazdVRZOpX", "j9NkOnGjLVjngmIWgoB1kZE+kdisXSPJI4KQ6V1gpG9vLYQYUY39FdaOYBvMzjTUL957OEB9COg3Up/mWVGTISpuyKjZDXhzBsIiV/cwVL2/kDV+AfiMW4bXIMdMcIRAfg6qicEtU7hHI/K33OAU8fKfCnkzvPHZpvrAJpSQY2FjLoDonEwC2GQD3GZsZZRyf9CFWCzdrbnHoRFX3Nsk7++sBaDQMnyspmKR9x4g1DEyXvG4wfy9aLTSHWbS0C1Rz4AlSTDUnXx3E8GELCLUND8TtfWBcw3g9jI7RvTxMsHKjigIdq3VOf5St6iJkAzmgZslaXa9sVDWEtKmGRHU4N6uDWgZPT6ptuoAfezo5JGePpvYql0oySOCkOlcXqRmbyqFJVGI/RAo"],
-    ["PhzazdVRZOpU", "j+FkOHGj3Tq30gB27OwU/f9eBdmRXS3IF3L/hwwwygA+T9dJAe2debvjP3apoWawjt9KyCEfnekLUpDmWFChISluwajU8e2YocMSVsIwVL+/kzV48Z3sCNWytMZ5cbaxL2HF5pFGPdwWRaDbjI50mGNuVRVh010p55J1JrtgBCsPbuWi8QVdrMsCy5YkANURMU51G0GdzTnGshBL3MIkye+H+w=="],
-    ["PhzazdVOf+oqMLw=", "j+ZkOXCY3Te25gB77dsU+A8+n9ivXSkj"],
-    ["PhzazdVRZOoqO76t", "j9xlDXGn3Ai30PAWh4B8kKk+kNisXSrJLnL4dsuuIfH+2QXU9w4="]
-  ];
-  const dec = b64 => {
-    const bin = atob(b64), out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) ^ key[i % key.length] ^ ((i * 7 + 13) & 255);
-    return new TextDecoder("utf-8").decode(out);
-  };
-  window.openAbout = function() {
-    const v = document.getElementById("aboutView");
-    if (v && !document.getElementById("btnAboutBack")) {
-      const tb = document.createElement("div"); tb.className = "toolbar";
-      tb.innerHTML = '<button type="button" id="btnAboutBack" onclick="switchTab(\'areas\')">← Назад</button>';
-      v.insertBefore(tb, v.firstChild);
-    }
-    for (const [k, val] of pairs) { const el = document.getElementById(dec(k)); if (el) el.textContent = dec(val); }
-  };
-  const place = (sub, btn) => {
-    const sm = document.getElementById("settingsMenu");
-    if (!sub || !sm || sub.classList.contains("hidden")) return;
-    if (sub.parentElement !== document.body) document.body.appendChild(sub);
-    sub.classList.add("gw-portal-sub");
-    sub.style.setProperty("z-index", "100005", "important");
-    const mr = sm.getBoundingClientRect(), br = (btn || sm).getBoundingClientRect();
-    const w = sub.offsetWidth || 165, h = sub.offsetHeight || 130;
-    sub.style.setProperty("right", Math.min(window.innerWidth - w - 6, Math.max(6, Math.round(window.innerWidth - mr.left - 1))) + "px", "important");
-    if (br.top < window.innerHeight * 0.45) {
-      sub.style.setProperty("top", Math.min(window.innerHeight - h - 8, Math.max(8, Math.round(br.top))) + "px", "important");
-      sub.style.setProperty("bottom", "auto", "important");
-    } else {
-      sub.style.setProperty("bottom", Math.max(8, Math.round(window.innerHeight - br.bottom)) + "px", "important");
-      sub.style.setProperty("top", "auto", "important");
-    }
-  };
-  window.toggleAboutSubmenu = function(e) {
-    if (e) e.stopPropagation();
-    document.getElementById("layoutSubmenu")?.classList.add("hidden");
-    const sub = document.getElementById("aboutSubmenu"), btn = document.getElementById("btnAboutSubmenu");
-    if (!sub) return;
-    const open = sub.classList.contains("hidden");
-    sub.classList.toggle("hidden", !open); btn?.classList.toggle("active", open);
-    if (open) requestAnimationFrame(() => place(sub, btn));
-  };
-  document.addEventListener("click", e => {
-    const lb = e.target?.closest?.("#btnLayoutSubmenu");
-    if (lb) {
-      e.stopPropagation();
-      document.getElementById("aboutSubmenu")?.classList.add("hidden");
-      const sub = document.getElementById("layoutSubmenu");
-      if (sub) { const open = sub.classList.contains("hidden"); sub.classList.toggle("hidden", !open); if (open) requestAnimationFrame(() => place(sub, lb)); }
-    }
-  }, true);
-  const addDirectReload = () => {
-    const sm = document.getElementById("settingsMenu");
-    if (sm && !document.getElementById("btnDirectHardReload")) {
-      const btn = Object.assign(document.createElement("button"), { id: "btnDirectHardReload", type: "button", textContent: "Полное обновление", onclick: e => { e.stopPropagation(); closeSettingsMenu(); reloadAppPage(true); } });
-      btn.style.cssText = "text-align:left;width:100%;margin:0;color:var(--gold,#f5cb5c);font-weight:bold;";
-      sm.appendChild(btn);
-    }
-  };
-  document.addEventListener("DOMContentLoaded", addDirectReload);
-  if (document.readyState !== "loading") addDirectReload();
-})();
-
-/* === GW FIX: SUBMENU CLOSE, RIGHT EDGE MENU, THREADS & MOD SAVE === */
-(function fixMenuEdgeAndMods() {
-  // 1. Синхронизируем цепочки с localStorage
-  echoThreadMode = localStorage.getItem('gw_thread_mode') !== '0';
-
-  // 2. Жестко закрываем оба подменю при закрытии/переключении главного меню и прижимаем меню к правому краю
-  const hideSubs = () => {
-    document.getElementById('layoutSubmenu')?.classList.add('hidden');
-    document.getElementById('aboutSubmenu')?.classList.add('hidden');
-  };
-  const _origClose = window.closeSettingsMenu;
-  window.closeSettingsMenu = function() {
-    hideSubs();
-    if (_origClose) _origClose.apply(this, arguments);
-  };
-  const _origToggle = window.toggleSettingsMenu;
-  window.toggleSettingsMenu = function() {
-    const r = _origToggle ? _origToggle.apply(this, arguments) : undefined;
-    const sm = document.getElementById('settingsMenu');
-    if (!sm || sm.classList.contains('hidden')) {
-      hideSubs();
-    } else {
-      if (sm.parentElement !== document.body) document.body.appendChild(sm);
-      sm.classList.add('gw-portal-menu');
-      const topPx = Math.max(44, Math.round((document.getElementById('btnSettings')?.getBoundingClientRect().bottom || 46) + 4));
-      sm.style.setProperty('position', 'fixed', 'important');
-      sm.style.setProperty('top', topPx + 'px', 'important');
-      sm.style.setProperty('right', '0px', 'important');
-      sm.style.setProperty('left', 'auto', 'important');
-      sm.style.setProperty('margin-right', '0px', 'important');
-      sm.style.setProperty('border-right', 'none', 'important');
-      sm.style.setProperty('z-index', '99990', 'important');
-    }
-    return r;
-  };
-
-  // 3. Гарантированное сохранение выбора модераторских эх
-  window.onToggleModAreaCb = async function(up, cb) {
-    const areaUp = String(up || '').trim().toUpperCase();
-    const ok = confirm(cb.checked ? ('Назначить себя модератором в эхе ' + areaUp + '?') : ('Снять права модератора в эхе ' + areaUp + '?'));
-    if (!ok) { cb.checked = !cb.checked; return; }
-    if (cb.checked) profSelectedMods.add(areaUp);
-    else profSelectedMods.delete(areaUp);
-    if (typeof saveProfile === 'function') await saveProfile();
-  };
-})();
-
-/* === GW DESKTOP HEADER: BACK ARROW + GOLDWEB FTN-ADDR + HIDE REDUNDANT BACK BTNS === */
-(function initDesktopHeaderBack() {
-  const isVis = id => { const el = document.getElementById(id); return Boolean(el && !el.classList.contains('hidden')); };
-  const isAtRoot = () => isVis('areasView') && !isVis('areaMsgsView') && !isVis('netmailView') && !isVis('composeView') &&
-    !['aboutView', 'helpView', 'faqView', 'profileView', 'areafixView', 'outboxView', 'usersView', 'searchView', 'scoringView'].some(isVis);
-
-  const _origSync = window.syncGoldWebUiState;
-  window.syncGoldWebUiState = function() {
-    if (_origSync) _origSync.apply(this, arguments);
-    const arrow = document.getElementById('gwMobBrandArrowSvg');
-    if (arrow) {
-      const atRoot = isAtRoot();
-      arrow.classList.toggle('gw-hide-root-arrow', atRoot);
-      arrow.style.setProperty('display', atRoot ? 'none' : 'inline-flex', 'important');
-    }
-  };
-
-  document.addEventListener('click', e => {
-    const brand = e.target?.closest?.('header .brand');
-    if (!brand) return;
-    const isMobTpl = (window.innerWidth <= 900 || window.matchMedia('(pointer: coarse)').matches) && !document.body.classList.contains('mob-tpl-default');
-    if (isMobTpl) return; // на мобильных уже обрабатывается штатным блоком
-    e.preventDefault(); e.stopImmediatePropagation();
-    if (isVis('composeView')) { cancelCompose(); return; }
-    if (!isAtRoot()) switchTab('areas');
-  }, true);
-
-  const st = document.createElement('style');
-  st.textContent = `
-    header > .brand { cursor: pointer !important; user-select: none !important; display: inline-flex !important; align-items: center !important; gap: 8px !important; }
-    #gwMobBrandArrowSvg { align-items: center !important; justify-content: center !important; opacity: 0.72 !important; }
-    #gwMobBrandArrowSvg.gw-hide-root-arrow { display: none !important; }
-    header > .brand:hover #gwMobBrandArrowSvg { opacity: 1 !important; }
-    #gwMobBrandTitle { color: var(--gold, #f5cb5c) !important; font-weight: bold !important; }
-    #areaMsgsView .gw-btn-back-areas,
-    #areaMsgsView > .toolbar:first-child button:first-child,
-    #netmailView > .toolbar:first-child button:first-child,
-    #aboutView > .toolbar:first-child,
-    #helpView > .toolbar:first-child,
-    #faqView > .toolbar:first-child,
-    #searchView > .toolbar:first-child { display: none !important; }
-  `;
-  document.head.appendChild(st);
-  if (document.readyState !== 'loading') window.syncGoldWebUiState();
-  else document.addEventListener('DOMContentLoaded', () => window.syncGoldWebUiState());
-})();
-
-
-
-/* === GW DIRECT BRAND & ABOUT (NO OBFUSCATION) === */
-(function initDirectBrandAndAbout() {
-  const applyBrand = () => {
-    const brand = document.querySelector("header .brand");
-    if (!brand) return;
-    brand.removeAttribute("onclick");
-    const uAddr = document.getElementById("userAddr");
-    let arrow = document.getElementById("gwMobBrandArrowSvg");
-    if (!arrow) arrow = Object.assign(document.createElement("div"), { id: "gwMobBrandArrowSvg", innerHTML: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="var(--text, #d8e2ff)" stroke-width="2.4" stroke-linecap="square"><line x1="20" y1="12" x2="5" y2="12"/><polyline points="12 5 5 12 12 19"/></svg>' });
-    let col = document.getElementById("gwMobBrandCol");
-    if (!col) col = Object.assign(document.createElement("div"), { id: "gwMobBrandCol" });
-    let title = document.getElementById("gwMobBrandTitle");
-    if (!title) title = Object.assign(document.createElement("div"), { id: "gwMobBrandTitle" });
-    title.textContent = "GoldWeb";
-    col.style.cssText = "display:inline-flex !important;align-items:center !important;gap:6px !important;";
-    title.style.cssText = "display:inline-block !important;visibility:visible !important;opacity:1 !important;color:#f5cb5c !important;font-weight:bold !important;";
-    let area = document.getElementById("gwMobBrandArea");
-    if (!area) area = Object.assign(document.createElement("div"), { id: "gwMobBrandArea" });
-    col.replaceChildren(title, area);
-    brand.replaceChildren(arrow, col);
-    if (uAddr) brand.appendChild(uAddr);
-  };
-  document.addEventListener("DOMContentLoaded", applyBrand);
-  if (document.readyState !== "loading") applyBrand();
-})();
-
-/* === GW SPLIT AUTO-OPEN LAST READ & HIDE DESKTOP REFRESH BTN === */
-(function initSplitAutoOpenLastRead() {
-  const st = document.createElement('style');
-  st.textContent = `
-    #areaMsgsView button[onclick*="openArea(currentArea.id)"],
-    #areaMsgsView .gw-btn-area-refresh,
-    #netmailView button[onclick*="loadNetmail"] { display: none !important; }
-  `;
-  document.head.appendChild(st);
-
-  const isSplit = () => document.body.classList.contains('split-h') || document.body.classList.contains('split-v');
-  let _needAutoEcho = false;
-  let _needAutoNm = false;
-
-  ['openArea', 'openSentArea', 'openCrosspostArea', 'openDraftsArea', 'openStarredArea'].forEach(fn => {
-    const orig = window[fn];
-    if (typeof orig === 'function') {
-      window[fn] = async function() {
-        _needAutoEcho = true;
-        return orig.apply(this, arguments);
-      };
-    }
-  });
-
-  const _origLoadNm = window.loadNetmail;
-  if (typeof _origLoadNm === 'function') {
-    window.loadNetmail = async function() {
-      _needAutoNm = true;
-      return _origLoadNm.apply(this, arguments);
-    };
-  }
-
-  function pickLastReadIdx(list, isNm) {
-    if (!Array.isArray(list) || !list.length) return -1;
-    if (isNm) {
-      const readSet = typeof getReadNetmailSet === 'function' ? getReadNetmailSet() : new Set();
-      let bestIdx = -1, bestId = -1;
-      list.forEach((m, idx) => {
-        const id = Number(m.id || 0);
-        if (readSet.has(id) && id > bestId) { bestId = id; bestIdx = idx; }
-      });
-      if (bestIdx >= 0) return bestIdx;
-    } else {
-      const lr = Number(currentArea?.last_read_id || 0);
-      if (lr > 0) {
-        let bestIdx = -1, bestId = -1;
-        list.forEach((m, idx) => {
-          const id = Number(m.id || 0);
-          if (!m.is_pending && id <= lr && id > bestId) { bestId = id; bestIdx = idx; }
-        });
-        if (bestIdx >= 0) return bestIdx;
-      }
-    }
-    const visRow = document.querySelector((isNm ? '#netmailList' : '#msgsList') + ' .msg-row[onclick*="openMessage"]');
-    const om = (visRow?.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)/);
-    return om ? Number(om[1]) : 0;
-  }
-
-  const _origRenderEcho = window.renderAreaMsgs;
-  window.renderAreaMsgs = function() {
-    const r = _origRenderEcho ? _origRenderEcho.apply(this, arguments) : undefined;
-    if (_needAutoEcho && isSplit() && Array.isArray(currentMsgs) && currentMsgs.length && !currentArea?.is_drafts) {
-      _needAutoEcho = false;
-      const idx = pickLastReadIdx(currentMsgs, false);
-      if (idx >= 0) openMessage(idx, 'echo');
-    }
-    return r;
-  };
-
-  const _origRenderNm = window.renderNetmail;
-  window.renderNetmail = function() {
-    const r = _origRenderNm ? _origRenderNm.apply(this, arguments) : undefined;
-    if (_needAutoNm && isSplit() && Array.isArray(netmailMsgs) && netmailMsgs.length) {
-      _needAutoNm = false;
-      const idx = pickLastReadIdx(netmailMsgs, true);
-      if (idx >= 0) openMessage(idx, 'netmail');
-    }
-    return r;
-  };
-})();
-
-
-/* === GW SPLIT AUTO-OPEN LAST READ (WITH THREAD EXPAND) === */
-(function initSplitAutoOpenLastRead() {
-  const st = document.createElement("style");
-  st.textContent = `
-    #areaMsgsView button[onclick*="openArea(currentArea.id)"],
-    #areaMsgsView .gw-btn-area-refresh,
-    #netmailView button[onclick*="loadNetmail"] { display: none !important; }
-  `;
-  document.head.appendChild(st);
-
-  const isSplit = () => document.body.classList.contains("split-h") || document.body.classList.contains("split-v");
-  const getThreadKey = m => String(m?.subject || "(без темы)").replace(/^(re(\[\d+\])?:\s*)+/i, "").trim().toLowerCase() || "(без темы)";
-
-  function findBestMsgIdx(list, isNm) {
-    if (!Array.isArray(list) || !list.length) return -1;
-    let bestIdx = -1, bestId = -1;
-    if (isNm) {
-      const readSet = typeof getReadNetmailSet === "function" ? getReadNetmailSet() : new Set();
-      list.forEach((m, idx) => {
-        const id = Number(m.id || 0);
-        if (readSet.has(id) && id > bestId) { bestId = id; bestIdx = idx; }
-      });
-    } else {
-      const aObj = (typeof areas !== "undefined" && currentArea) ? areas.find(a => Number(a.id) === Number(currentArea.id)) : null;
-      const lr = Math.max(Number(currentArea?.last_read_id || 0), Number(aObj?.last_read_id || 0));
-      if (lr > 0) {
-        list.forEach((m, idx) => {
-          const id = Number(m.id || 0);
-          if (!m.is_pending && id <= lr && id > bestId) { bestId = id; bestIdx = idx; }
-        });
-      }
-    }
-    if (bestIdx >= 0) return bestIdx;
-    const visRow = document.querySelector((isNm ? "#netmailList" : "#msgsList") + " .msg-row[onclick*=\"openMessage\"]");
-    const om = (visRow?.getAttribute("onclick") || "").match(/openMessage\(\s*(\d+)/);
-    return om ? Number(om[1]) : 0;
-  }
-
-  window.openLastReadInSplit = function(isNm) {
-    if (!isSplit()) return;
-    const list = isNm ? netmailMsgs : currentMsgs;
-    if (!Array.isArray(list) || !list.length) return;
-    const idx = findBestMsgIdx(list, isNm);
-    if (idx < 0 || !list[idx]) return;
-    if (!isNm && typeof echoThreadMode !== "undefined" && echoThreadMode && typeof expandedEchoThreads !== "undefined") {
-      expandedEchoThreads.add(getThreadKey(list[idx]));
-      if (typeof _origRenderEcho === "function") _origRenderEcho();
-    } else if (isNm && typeof expandedNmThreads !== "undefined") {
-      const m = list[idx];
-      const baseSubj = String(m.subject || "(без темы)").replace(/^(re(\[\d+\])?:\s*)+/i, "").trim().toLowerCase();
-      expandedNmThreads.add(baseSubj + "|" + (isIncomingNetmail(m) ? m.from_address : m.to_address));
-      if (typeof _origRenderNm === "function") _origRenderNm();
-    }
-    openMessage(idx, isNm ? "netmail" : "echo");
-  };
-
-  let _autoPendingEcho = false, _autoPendingNm = false;
-  ["openArea", "openSentArea", "openCrosspostArea", "openStarredArea"].forEach(fn => {
-    const orig = window[fn];
-    if (typeof orig === "function") {
-      window[fn] = async function() {
-        _autoPendingEcho = true;
-        const r = await orig.apply(this, arguments);
-        if (_autoPendingEcho && Array.isArray(currentMsgs) && currentMsgs.length) { _autoPendingEcho = false; window.openLastReadInSplit(false); }
-        return r;
-      };
-    }
-  });
-  const _origLoadNm = window.loadNetmail;
-  if (typeof _origLoadNm === "function") {
-    window.loadNetmail = async function() {
-      _autoPendingNm = true;
-      const r = await _origLoadNm.apply(this, arguments);
-      if (_autoPendingNm && Array.isArray(netmailMsgs) && netmailMsgs.length) { _autoPendingNm = false; window.openLastReadInSplit(true); }
-      return r;
-    };
-  }
-  const _origRenderEcho = window.renderAreaMsgs;
-  window.renderAreaMsgs = function() {
-    const r = _origRenderEcho ? _origRenderEcho.apply(this, arguments) : undefined;
-    if (_autoPendingEcho && isSplit() && Array.isArray(currentMsgs) && currentMsgs.length && !currentArea?.is_drafts) {
-      _autoPendingEcho = false; window.openLastReadInSplit(false);
-    }
-    return r;
-  };
-  const _origRenderNm = window.renderNetmail;
-  window.renderNetmail = function() {
-    const r = _origRenderNm ? _origRenderNm.apply(this, arguments) : undefined;
-    if (_autoPendingNm && isSplit() && Array.isArray(netmailMsgs) && netmailMsgs.length) {
-      _autoPendingNm = false; window.openLastReadInSplit(true);
-    }
-    return r;
-  };
-})();
-
-
-/* === GW HARD FIX: SPLIT DEFAULT & LAST READ SYNC === */
-(function fixSplitDefaultAndLastRead() {
-  const isSplit = () => document.body.classList.contains("split-h") || document.body.classList.contains("split-v");
-  const getThreadKey = m => String(m?.subject || "(без темы)").replace(/^(re(\[\d+\])?:\s*)+/i, "").trim().toLowerCase() || "(без темы)";
-
-  // 1. При загрузке списка эх в split-режиме, если правое/нижнее окно пустое — открываем первую эху
-  const _origLoadAreas = window.loadAreas;
-  if (typeof _origLoadAreas === "function") {
-    window.loadAreas = async function() {
-      const r = await _origLoadAreas.apply(this, arguments);
-      // auto-enter disabled on areas root
-      return r;
-    };
-  }
-
-  // 2. Переопределяем openLastReadInSplit: сначала раскрываем цепочку и рендерим, потом открываем письмо и подсвечиваем
-  window.openLastReadInSplit = async function(isNm) {
-    if (!isSplit()) return;
-    const list = isNm ? netmailMsgs : currentMsgs;
-    if (!Array.isArray(list) || !list.length) return;
-    let bestIdx = -1, bestId = -1;
-    if (isNm) {
-      const readSet = typeof getReadNetmailSet === "function" ? getReadNetmailSet() : new Set();
-      list.forEach((m, idx) => { const id = Number(m.id || 0); if (readSet.has(id) && id > bestId) { bestId = id; bestIdx = idx; } });
-    } else {
-      const aObj = (typeof areas !== "undefined" && currentArea) ? areas.find(a => Number(a.id) === Number(currentArea.id)) : null;
-      const lr = Math.max(Number(currentArea?.last_read_id || 0), Number(aObj?.last_read_id || 0));
-      if (lr > 0) {
-        list.forEach((m, idx) => { const id = Number(m.id || 0); if (!m.is_pending && id <= lr && id > bestId) { bestId = id; bestIdx = idx; } });
-      }
-    }
-    if (bestIdx < 0) {
-      const visRow = document.querySelector((isNm ? "#netmailList" : "#msgsList") + " .msg-row[onclick*=\"openMessage\"]");
-      const om = (visRow?.getAttribute("onclick") || "").match(/openMessage\(\s*(\d+)/);
-      bestIdx = om ? Number(om[1]) : 0;
-    }
-    if (bestIdx < 0 || !list[bestIdx]) return;
-    if (!isNm && typeof echoThreadMode !== "undefined" && echoThreadMode && typeof expandedEchoThreads !== "undefined") {
-      expandedEchoThreads.add(getThreadKey(list[bestIdx]));
-      renderAreaMsgs();
-    }
-    await openMessage(bestIdx, isNm ? "netmail" : "echo");
-    if (typeof window.gwFormatListAndActive === "function") window.gwFormatListAndActive();
-  };
-})();
-
-
-/* === GW HARD FIX: SPLIT DEFAULT & LAST READ SYNC === */
-(function fixSplitDefaultAndLastRead() {
-  const isSplit = () => document.body.classList.contains("split-h") || document.body.classList.contains("split-v");
-  const getThreadKey = m => String(m?.subject || "(без темы)").replace(/^(re(\[\d+\])?:\s*)+/i, "").trim().toLowerCase() || "(без темы)";
-
-  // 1. При загрузке списка эх в split-режиме, если правое/нижнее окно пустое — открываем первую эху
-  const _origLoadAreas = window.loadAreas;
-  if (typeof _origLoadAreas === "function") {
-    window.loadAreas = async function() {
-      const r = await _origLoadAreas.apply(this, arguments);
-      if (isSplit() && Array.isArray(areas) && areas.length) {
-        const rp = document.getElementById("splitRightPane");
-        const hasVisible = rp && [...rp.children].some(el => el.id && !el.classList.contains("hidden"));
-        if (!hasVisible) {
-          const target = areas.find(a => Number(a.unread_msgs || 0) > 0) || areas[0];
-          if (target) await openArea(target.id);
-        }
-      }
-      return r;
-    };
-  }
-
-  // 2. Переопределяем openLastReadInSplit: сначала раскрываем цепочку и рендерим, потом открываем письмо и подсвечиваем
-  window.openLastReadInSplit = async function(isNm) {
-    if (!isSplit()) return;
-    const list = isNm ? netmailMsgs : currentMsgs;
-    if (!Array.isArray(list) || !list.length) return;
-    let bestIdx = -1, bestId = -1;
-    if (isNm) {
-      const readSet = typeof getReadNetmailSet === "function" ? getReadNetmailSet() : new Set();
-      list.forEach((m, idx) => { const id = Number(m.id || 0); if (readSet.has(id) && id > bestId) { bestId = id; bestIdx = idx; } });
-    } else {
-      const aObj = (typeof areas !== "undefined" && currentArea) ? areas.find(a => Number(a.id) === Number(currentArea.id)) : null;
-      const lr = Math.max(Number(currentArea?.last_read_id || 0), Number(aObj?.last_read_id || 0));
-      if (lr > 0) {
-        list.forEach((m, idx) => { const id = Number(m.id || 0); if (!m.is_pending && id <= lr && id > bestId) { bestId = id; bestIdx = idx; } });
-      }
-    }
-    if (bestIdx < 0) {
-      const visRow = document.querySelector((isNm ? "#netmailList" : "#msgsList") + " .msg-row[onclick*=\"openMessage\"]");
-      const om = (visRow?.getAttribute("onclick") || "").match(/openMessage\(\s*(\d+)/);
-      bestIdx = om ? Number(om[1]) : 0;
-    }
-    if (bestIdx < 0 || !list[bestIdx]) return;
-    if (!isNm && typeof echoThreadMode !== "undefined" && echoThreadMode && typeof expandedEchoThreads !== "undefined") {
-      expandedEchoThreads.add(getThreadKey(list[bestIdx]));
-      renderAreaMsgs();
-    }
-    await openMessage(bestIdx, isNm ? "netmail" : "echo");
-    if (typeof window.gwFormatListAndActive === "function") window.gwFormatListAndActive();
-  };
-})();
-
-
-/* === GW FIX: CLEAN EXIT FROM AREA TO AREAS LIST === */
-(function fixExitToAreas() {
-  const _origSwitch = window.switchTab;
-  window.switchTab = async function(tab) {
-    if (tab === "areas") {
-      currentArea = null;
-      currentMsgIdx = -1;
-      ["areaMsgsView", "netmailView", "readView", "composeView"].forEach(id => document.getElementById(id)?.classList.add("hidden"));
-      document.getElementById("areasView")?.classList.remove("hidden");
-    }
-    return _origSwitch ? _origSwitch.apply(this, arguments) : undefined;
-  };
-})();
-
-
-/* === GW HARD EXIT TO AREAS ROOT === */
-(function fixHardExitToAreas() {
-  window.gwGoToAreasRoot = function() {
-    currentArea = null;
-    currentMsgIdx = -1;
-    ["areaMsgsView", "netmailView", "readView", "composeView", "searchView", "faqView", "helpView", "aboutView", "profileView", "areafixView", "outboxView", "usersView", "scoringView"].forEach(id => {
-      document.getElementById(id)?.classList.add("hidden");
-    });
-    const av = document.getElementById("areasView");
-    if (av) av.classList.remove("hidden");
-    if (typeof window.syncGoldWebUiState === "function") window.syncGoldWebUiState();
-  };
-
-  const _origSwitch = window.switchTab;
-  window.switchTab = async function(tab) {
-    if (tab === "areas") window.gwGoToAreasRoot();
-    const r = _origSwitch ? await _origSwitch.apply(this, arguments) : undefined;
-    if (tab === "areas") window.gwGoToAreasRoot();
-    return r;
-  };
-})();
-
-
-/* === GW DESKTOP SPLIT RIGHT PANE DEFAULT === */
-(function fixDesktopRightPaneDefault() {
-  const _origGoRoot = window.gwGoToAreasRoot;
-  window.gwGoToAreasRoot = async function() {
-    if (_origGoRoot) _origGoRoot.apply(this, arguments);
-    const isMob = window.innerWidth <= 900 || window.matchMedia("(pointer: coarse)").matches;
-    const isMobTpl = isMob && !document.body.classList.contains("mob-tpl-default");
-    const isSplit = document.body.classList.contains("split-h") || document.body.classList.contains("split-v");
-    if (isSplit && !isMobTpl && Array.isArray(areas) && areas.length) {
-      const target = areas.find(a => Number(a.unread_msgs || 0) > 0) || areas[0];
-      if (target) {
-        currentArea = target;
-        const amv = document.getElementById("areaMsgsView");
-        if (amv) {
-          amv.classList.remove("hidden");
-          document.getElementById("currentAreaTitle").innerHTML = esc(target.name) + getDeltaTag(target);
-          const cached = await idbGetByArea(Number(target.id));
-          currentMsgs = await mergePending(Number(target.id), cached);
-          renderAreaMsgs();
-        }
-      }
-    }
-  };
-})();
-
-
-/* === GW FIX: RIGHT PANE #readView DEFAULT & EXACT LASTREAD IN ECHO/NETMAIL === */
-(function fixRightPaneAndLastRead() {
-  const isSplit = () => document.body.classList.contains("split-h") || document.body.classList.contains("split-v");
-  const isMobTpl = () => (window.innerWidth <= 900 || window.matchMedia("(pointer: coarse)").matches) && !document.body.classList.contains("mob-tpl-default");
-
-  // 1. Поиск последнего прочитанного сообщения с учетом визуальной сортировки
-  window.openLastReadInSplit = async function(isNm) {
-    if (!isSplit()) return;
-    const list = isNm ? netmailMsgs : currentMsgs;
-    if (!Array.isArray(list) || !list.length) return;
-
-    let bestIdx = -1, bestId = -1;
-    if (isNm) {
-      const readSet = typeof getReadNetmailSet === "function" ? getReadNetmailSet() : new Set();
-      list.forEach((m, idx) => {
-        const id = Number(m.id || 0);
-        if (readSet.has(id) && id > bestId) { bestId = id; bestIdx = idx; }
-      });
-    } else {
-      const aObj = (typeof areas !== "undefined" && currentArea) ? areas.find(a => Number(a.id) === Number(currentArea.id)) : null;
-      const lr = Math.max(Number(currentArea?.last_read_id || 0), Number(aObj?.last_read_id || 0));
-      if (lr > 0) {
-        list.forEach((m, idx) => {
-          const id = Number(m.id || 0);
-          if (!m.is_pending && id <= lr && id > bestId) { bestId = id; bestIdx = idx; }
-        });
-      }
-    }
-    if (bestIdx < 0) {
-      const sorted = sortMsgItems(list.map((m, idx) => ({ m, idx })), isNm ? nmSortMode : echoSortMode);
-      bestIdx = sorted.length ? sorted[0].idx : 0;
-    }
-    if (bestIdx < 0 || !list[bestIdx]) return;
-
-    if (!isNm && typeof echoThreadMode !== "undefined" && echoThreadMode && typeof expandedEchoThreads !== "undefined") {
-      const k = String(list[bestIdx].subject || "(без темы)").replace(/^(re(\[\d+\])?:\s*)+/i, "").trim().toLowerCase() || "(без темы)";
-      expandedEchoThreads.add(k);
-      renderAreaMsgs();
-    }
-    await openMessage(bestIdx, isNm ? "netmail" : "echo");
-    if (typeof window.gwFormatListAndActive === "function") window.gwFormatListAndActive();
-  };
-
-  // 2. Заполнение правого окна (#readView) при возврате в список эх на десктопе
-  const _prevGoRoot = window.gwGoToAreasRoot;
-  window.gwGoToAreasRoot = async function() {
-    if (_prevGoRoot) await _prevGoRoot.apply(this, arguments);
-    if (isSplit() && !isMobTpl() && Array.isArray(areas) && areas.length) {
-      const target = areas.find(a => Number(a.unread_msgs || 0) > 0) || areas[0];
-      if (target) {
-        currentArea = target;
-        let msgs = await idbGetByArea(Number(target.id));
-        if (!msgs.length && appIsOnline) {
-          try { msgs = await api("/api/areas/" + target.id + "/messages?limit=100"); await idbPutAll("messages", msgs); } catch (e) {}
-        }
-        currentMsgs = await mergePending(Number(target.id), msgs);
-        if (currentMsgs.length) {
-          await window.openLastReadInSplit(false);
-          document.getElementById("areaMsgsView")?.classList.add("hidden");
-          document.getElementById("areasView")?.classList.remove("hidden");
-        }
-      }
-    }
-  };
-})();
-
-/* === GW FIX: FONT PANEL ALWAYS AT TOP-LEFT / FULL WIDTH ON MOBILE === */
-(function fixFontPanelPosition() {
-  const st = document.createElement('style');
-  st.textContent = `
-    #fontPanel:not(.hidden) {
-      position: fixed !important;
-      top: 54px !important;
-      left: 8px !important;
-      right: auto !important;
-      bottom: auto !important;
-      width: min(440px, calc(100vw - 16px)) !important;
-      max-height: calc(100dvh - 64px) !important;
-      overflow-y: auto !important;
-      z-index: 99980 !important;
-      margin: 0 !important;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.85) !important;
-    }
-    @media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
-      body:not(.mob-tpl-default) #fontPanel:not(.hidden) {
-        top: 50px !important;
-        left: 0 !important;
-        right: 0 !important;
-        width: 100vw !important;
-        max-width: 100vw !important;
-        border-left: none !important;
-        border-right: none !important;
-        border-radius: 0 !important;
-      }
-    }
-  `;
-  document.head.appendChild(st);
-
-  const _origToggleFont = window.toggleFontPanel;
-  window.toggleFontPanel = function() {
-    const r = _origToggleFont ? _origToggleFont.apply(this, arguments) : undefined;
-    const fp = document.getElementById('fontPanel');
-    if (fp && !fp.classList.contains('hidden')) {
-      if (fp.parentElement !== document.body) document.body.appendChild(fp);
-      const hdrBottom = document.querySelector('header')?.getBoundingClientRect().bottom || 50;
-      fp.style.setProperty('top', Math.max(46, Math.round(hdrBottom + 2)) + 'px', 'important');
-      fp.scrollTop = 0;
-    }
-    return r;
-  };
-})();
-
-/* === GW FIX: WHITE TEXT ON #btnMenuViewMode === */
-(function fixViewModeBtnWhite() {
-  const st = document.createElement('style');
-  st.textContent = '#btnMenuViewMode { color: var(--text, #d8e2ff) !important; }';
-  document.head.appendChild(st);
-  const btn = document.getElementById('btnMenuViewMode');
-  if (btn) btn.style.setProperty('color', 'var(--text, #d8e2ff)', 'important');
-})();
-
-
-/* === GW FIX: NO-FLICKER ATOMIC TRANSITION TO AREAS === */
-(function fixNoFlickerExit() {
-  const _origGoRoot = window.gwGoToAreasRoot;
-  window.gwGoToAreasRoot = async function() {
-    const main = document.querySelector("main");
-    if (main) main.style.visibility = "hidden";
-    try {
-      if (_origGoRoot) await _origGoRoot.apply(this, arguments);
-    } finally {
-      if (main) main.style.visibility = "visible";
     }
   };
 })();

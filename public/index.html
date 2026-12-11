@@ -11,9 +11,8 @@
   <link rel="apple-touch-icon" href="/icon-512.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  
-  
+  <meta name="mobile-web-app-capable" content="yes" />  
+ 
   <link rel="stylesheet" href="/style.css" />
   <meta name="theme-color" content="#1c2541" />
 
@@ -31,8 +30,9 @@
   margin: 0 !important;
 }
 
-#settingsMenu.hidden, #aboutSubmenu.hidden { display: none !important; }
-#settingsMenu, #settingsMenu button, #settingsMenu select, #aboutSubmenu, #aboutSubmenu button {
+#settingsMenu.hidden, #SetMainSubmenu.hidden, #aboutSubmenu.hidden { display: none !important; }
+#settingsMenu, #settingsMenu button, #settingsMenu select,
+#SetMainSubmenu, #SetMainSubmenu button, #aboutSubmenu, #aboutSubmenu button {
   font-size: clamp(14px, var(--gw-font-size, 17px), 18px) !important;
 }
 #settingsMenu {
@@ -49,6 +49,7 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
 }
 </style>
 </head>
+
 <body>
 <header>
   <div class="brand" style="cursor:pointer;user-select:none;" onclick="if(token&&currentUser)switchTab('areas')" title="На начальный экран">GoldWeb <span id="userAddr" style="color:var(--cyan);"></span></div>
@@ -75,10 +76,23 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
       <button type="button" id="btnSortDir" onclick="event.stopPropagation();toggleGlobalSortDir()" style="width:auto;margin:0;padding:4px 8px;flex-shrink:0;" title="Направление сортировки">Спад</button>
     </div>
     <button id="btnMenuUndoQuote" class="hidden" onclick="event.stopPropagation();undoQuoteBlock()" style="text-align:left;width:100%;margin:0;color:var(--gold,#f5cb5c);">Откат</button>
-    <button id="btnMenuKludges" onclick="event.stopPropagation();toggleKludges()" style="text-align:left;width:100%;margin:0;">Кладжи</button>
-    <button onclick="closeSettingsMenu();toggleFontPanel()" style="text-align:left;width:100%;margin:0;">Шрифт</button>
+    <button id="btnMenuKludges" onclick="event.stopPropagation();toggleKludges()" style="text-align:left;width:100%;margin:0;">Клуджи</button>
+</button>
+
+<div style="position:relative;width:100%;">
+  <button type="button" id="btnSetMainSubmenu" onclick="event.stopPropagation();toggleSetMainSubmenu()" style="text-align:left;width:100%;margin:0;display:flex;justify-content:space-between;align-items:center;">
+    <span>◀ Основные</span>
+  </button>
+  <div id="SetMainSubmenu" class="hidden" style="position:absolute;right:calc(100% + 4px);top:0;min-width:175px;background:#101726;border:1px solid var(--border);border-radius:6px;padding:6px;display:flex;flex-direction:column;gap:4px;box-shadow:0 6px 20px rgba(0,0,0,0.65);z-index:200;">
+	<button onclick="closeSettingsMenu();toggleFontPanel()" style="text-align:left;width:100%;margin:0;">Шрифт</button>
+	<button id="tabProfile" onclick="closeSettingsMenu();switchTab('profile')" style="text-align:left;width:100%;margin:0;">Профиль</button>
+	<button id="tabUsers" onclick="closeSettingsMenu();switchTab('users')" style="text-align:left;width:100%;margin:0;">Пользователи</button>
+  </div>
+</div>
+
+<!-- <button onclick="closeSettingsMenu();toggleFontPanel()" style="text-align:left;width:100%;margin:0;">Шрифт</button>
     <button onclick="closeSettingsMenu();switchTab('profile')" style="text-align:left;width:100%;margin:0;">Профиль</button>
-    <button id="tabUsers" class="hidden" onclick="closeSettingsMenu();switchTab('users')" style="text-align:left;width:100%;margin:0;">Пойнты</button>
+    <button id="tabUsers" class="hidden" onclick="closeSettingsMenu();switchTab('users')" style="text-align:left;width:100%;margin:0;">Пользователи</button> -->
     <div style="position:relative;width:100%;">
       <button type="button" id="btnAboutSubmenu" onclick="event.stopPropagation();toggleAboutSubmenu()" style="text-align:left;width:100%;margin:0;display:flex;justify-content:space-between;align-items:center;">
         <span>◀ О программе</span>
@@ -502,7 +516,11 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
 </main>
 
 <footer>
-  <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — кладжи, Esc — назад</span>
+  <span>Клавиши: N/P — навигация, R — ответ, Ins — новое, K — клуджи, Esc — назад</span>
 </footer>
 <script src="/app.js?v=1796607143000"></script>
-</body></html>
+<script src="/forward.js?v=1796607143000"></script>
+<script src="/about_guard.js?v=1796607143000"></script>
+<script src="/mob_menu_fix.js?v=1796607143000"></script>
+</body>
+</html>

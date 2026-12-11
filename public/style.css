@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 2:50/700
+/* Copyright (c) 2023-2026 2:50/700
    SPDX-License-Identifier: AGPL-3.0-or-later */
 
 :root {
@@ -439,7 +439,7 @@ header, main, footer {
   }
   body:not(.mob-tpl-default) header .brand,
   body:not(.mob-tpl-default) header .brand *,
-  body:not(.mob-tpl-default) #userAddr {
+/*  body:not(.mob-tpl-default) #userAddr { */
     font-size: 22px !important;
     line-height: 1.2 !important;
   }
@@ -508,6 +508,13 @@ body.split-v #splitLeftPane, body.split-h #splitLeftPane {
 }
 body.split-v #splitLeftPane { width: var(--split-size, 38%); height: 100%; }
 body.split-h #splitLeftPane { height: var(--split-size, 40%); width: 100%; }
+
+/* add switch Full-Vertical-Full layout on desktop */
+body.gw-desk-areas-full #splitResizer,
+body.gw-desk-areas-full #splitRightPane { display: none !important; }
+body.gw-desk-areas-full #splitLeftPane { width: 100% !important; height: 100% !important; flex: 1 1 auto !important; }
+/* add end */
+
 body.split-v #splitResizer { display: block; width: 6px; height: 100%; cursor: col-resize; touch-action: none; }
 body.split-h #splitResizer { display: block; height: 6px; width: 100%; cursor: row-resize; touch-action: none; }
 body.split-v #splitRightPane, body.split-h #splitRightPane {
@@ -1074,9 +1081,9 @@ body.gw-compose-full #composeView {
 
 /* Мобильные шаблоны: скрытие FTN-адреса в шапке, меню настроек вплотную к правому краю, список эх на весь экран */
 @media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
-  body:not(.mob-tpl-default) #userAddr {
+/*  body:not(.mob-tpl-default) #userAddr {
     display: none !important;
-  }
+  } */
   body:not(.mob-tpl-default) #settingsMenu.gw-portal-menu {
     right: 0 !important;
     margin-right: 0 !important;
@@ -1121,7 +1128,11 @@ body.gw-compose-full #composeView {
 }
 
 /* Мобильные шаблоны: белая стрелка слева по центру, GoldWeb + %AREA% справа, точка вместо слова "Офлайн" */
-#gwMobBrandArrowSvg, #gwMobBrandCol { display: none; }
+#gwMobBrandArrowSvg { display: none; }
+#gwMobBrandCol { display: inline-flex; flex-direction: column; }
+#gwMobBrandTitle { color: var(--gold, #f5cb5c); font-weight: bold; }
+#gwMobBrandArea:empty { display: none; }
+#userAddr { display: none !important; }
 
 @media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
   body:not(.mob-tpl-default) header > .brand.gw-brand-back-zone {
@@ -1299,7 +1310,16 @@ body:not(.mob-tpl-default) #gwMobBrandArrowSvg.gw-hide-root-arrow {
   display: none !important;
 }
 
-/* Скрываем стрелочку влево в самой начальной точке ("Все эхи") */
-body:not(.mob-tpl-default) #gwMobBrandArrowSvg.gw-hide-root-arrow {
-  display: none !important;
+/* Симметричные отступы для строки поиска и фильтра эх без просвета при скролле */
+.area-filter-bar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+  margin: 0;
+  background-color: var(--bg, #0a1124);
+  box-shadow: 0 -10px 0 var(--bg, #0a1124);
 }
