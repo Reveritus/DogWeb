@@ -2171,6 +2171,8 @@ function setupDotsPlaceholder(ta) {
   });
 }
 
+
+//function commitActiveBlockReply(rerender) {
 function commitActiveBlockReply(rerender) {
   if (activeReplyBlockIdx >= 0 && activeReplyBlockIdx < replyQuoteBlocks.length) {
     const ta = document.getElementById('qReplyTa_' + activeReplyBlockIdx);
@@ -2187,6 +2189,8 @@ function commitActiveBlockReply(rerender) {
   activeEditQuoteIdx = -1;
   if (rerender) renderQuoteBlocks();
 }
+//  if (rerender) renderQuoteBlocks(); }
+
 
 function openBlockReply(idx, e) {
   if (e) e.stopPropagation();
@@ -2211,11 +2215,160 @@ function openEditQuote(idx, e) {
   setTimeout(() => { const qta = document.getElementById('qQuoteTa_' + idx); if (qta) qta.focus(); }, 20);
 }
 
+// Удаление блоков квот
+//function removeQuoteBlock(idx) {
+//  commitActiveBlockReply(false);
+//  pushQuoteHistory();
+//  replyQuoteBlocks.splice(idx, 1);
+//  renderQuoteBlocks();
+//}
+//
+//function renderQuoteBlocks() {
+//  const box = document.getElementById('quoteBlocksBox');
+//  if (!box) return;
+//  if (!replyQuoteBlocks.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+//  box.classList.remove('hidden');
+//  box.innerHTML = replyQuoteBlocks.map((b, i) => {
+//    const cls = b.type === 'origin' ? 'q-block q-block-origin' : ('q-block ' + getQuoteDepthClass(b.text));
+//    const isEdR = (activeReplyBlockIdx === i), isEdQ = (activeEditQuoteIdx === i), saved = b.reply || '';
+//    const mainHtml = isEdQ
+//      ? '<div class="q-quote-editor" id="qQuoteEd_' + i + '" onclick="event.stopPropagation()"><div class="q-reply-bar"><button type="button" onclick="commitActiveBlockReply(true)" style="padding:2px 8px;font-size:12px !important;">←<span class="hide-mob"> Готово</span></button><span style="color:#ff9aa8;">Правка цитаты</span></div><textarea id="qQuoteTa_' + i + '" class="q-quote-ta" rows="3">' + esc(b.text) + '</textarea></div>'//
+//      : '<div class="' + cls + '" data-qidx="' + i + '" onclick="openBlockReply(' + i + ', event)" ondblclick="openEditQuote(' + i + ', event)"><div style="flex:1;min-width:0;">' + esc(b.text) + '</div><div class="q-block-actions"><button type="button" class="q-block-del" onclick="event.stopPropagation();removeQuoteBlock(' + i + ')" title="Удалить">✕</button></div></div>';
+//    let sub = '';
+//    if (isEdR) sub = '<div class="q-reply-editor" id="qReplyEd_' + i + '" onclick="event.stopPropagation()"><div class="q-reply-bar"><button type="button" onclick="commitActiveBlockReply(true)" style="padding:2px 8px;font-size:12px !important;">←<span class="hide-mob"> Готово</span></button><span class="hide-mob">Ctrl+Enter или Esc</span></div><textarea id="qReplyTa_' + i + '" class="q-reply-ta" rows="3">' + (saved ? esc(saved) : '...') + '</textarea></div>';
+//    else if (saved) sub = '<div class="q-reply-saved" onclick="openBlockReply(' + i + ', event)">' + esc(saved) + '</div>';
+//    return '<div class="q-item-wrap">' + mainHtml + sub + '</div>';
+//  }).join('');
+//
+//  box.querySelectorAll('.q-block').forEach(el => {
+//    let sx = 0, sy = 0;
+//    el.addEventListener('touchstart', e => { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
+//    el.addEventListener('touchmove', e => {
+//      if (!sx || e.touches.length !== 1) return;
+//      const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+//      if (dx < -15 && Math.abs(dx) > Math.abs(dy)) { el.style.transform = 'translateX(' + Math.max(dx, -140) + 'px)'; el.style.opacity = String(Math.max(0.25, 1 + dx / 180)); }
+//    }, { passive: true });
+//    el.addEventListener('touchend', e => {
+//      if (!sx || e.changedTouches.length !== 1) return;
+//      const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = 0; sy = 0;
+//      if (dx < -60 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+//        const idx = parseInt(el.getAttribute('data-qidx'), 10);
+//        el.style.transform = 'translateX(-100%)'; el.style.opacity = '0';
+//        setTimeout(() => removeQuoteBlock(idx), 160);
+//      } else { el.style.transform = ''; el.style.opacity = '1'; }
+//    }, { passive: true });
+//  });
+//
+//  const bindEditor = (taId, edId) => {
+//    const ta = document.getElementById(taId), ed = document.getElementById(edId);
+//    if (ta) { setupDotsPlaceholder(ta); ta.addEventListener('keydown', e => { if (e.key === 'Escape' || (e.ctrlKey && e.key === 'Enter')) { e.preventDefault(); commitActiveBlockReply(true); } }); }
+//    if (ed) {
+//      let esx = 0, esy = 0;
+//      ed.addEventListener('touchstart', e => { if (e.touches.length === 1) { esx = e.touches[0].clientX; esy = e.touches[0].clientY; } }, { passive: true });
+//      ed.addEventListener('touchend', e => {
+//        if (!esx || e.changedTouches.length !== 1) return;
+//        const dx = e.changedTouches[0].clientX - esx, dy = e.changedTouches[0].clientY - esy; esx = 0; esy = 0;
+//        if (dx < -55 && Math.abs(dx) > Math.abs(dy) * 1.2) commitActiveBlockReply(true);
+//      }, { passive: true });
+//    }
+//  };
+//  if (activeReplyBlockIdx >= 0) bindEditor('qReplyTa_' + activeReplyBlockIdx, 'qReplyEd_' + activeReplyBlockIdx);
+//  if (activeEditQuoteIdx >= 0) bindEditor('qQuoteTa_' + activeEditQuoteIdx, 'qQuoteEd_' + activeEditQuoteIdx);
+//}
+
+// Новая функция удаления квот
 function removeQuoteBlock(idx) {
   commitActiveBlockReply(false);
   pushQuoteHistory();
-  replyQuoteBlocks.splice(idx, 1);
+  const blk = replyQuoteBlocks[idx];
+  if (blk && blk.reply && blk.reply.trim() && blk.type !== 'text') {
+    // Сохраняем написанный пользователем ответ как самостоятельный блок текста
+    replyQuoteBlocks[idx] = { type: 'text', text: '', reply: blk.reply.trim() };
+  } else {
+    replyQuoteBlocks.splice(idx, 1);
+  }
   renderQuoteBlocks();
+}
+
+// Старая функция удаления квот блоками
+//function trimQuoteBlocks(idx, dir) {
+//  commitActiveBlockReply(false);
+//  pushQuoteHistory();
+//  const keepRange = (i) => (dir === 'up' ? i > idx : i < idx);
+//  const next = [];
+//  for (let i = 0; i < replyQuoteBlocks.length; i++) {
+//    const b = replyQuoteBlocks[i];
+//    if (keepRange(i)) {
+//      next.push(b);
+//    } else if (b.reply && b.reply.trim()) {
+      // Написанные ответы пользователя не удаляем, превращаем в текстовые блоки
+//      next.push({ type: 'text', text: '', reply: b.reply.trim() });
+//    }
+//  }
+//  replyQuoteBlocks = next;
+//  renderQuoteBlocks();
+//  if (typeof showToast === 'function') {
+//    showToast(dir === 'up' ? 'Цитаты до начала удалены' : 'Цитаты до конца удалены');//
+//  }
+//}
+
+// Новая функция удаления квот блоками
+function trimQuoteBlocks(idx, dir) {
+  commitActiveBlockReply(false);
+  pushQuoteHistory();
+  // Оставляем текущий блок (i === idx) и все блоки с противоположной стороны
+  const keepRange = (i) => (dir === 'up' ? i >= idx : i <= idx);
+  const next = [];
+  for (let i = 0; i < replyQuoteBlocks.length; i++) {
+    const b = replyQuoteBlocks[i];
+    if (keepRange(i)) {
+      next.push(b);
+    } else if (b.reply && b.reply.trim()) {
+      // Написанные ответы пользователя не удаляем, превращаем в текстовые блоки
+      next.push({ type: 'text', text: '', reply: b.reply.trim() });
+    }
+  }
+  replyQuoteBlocks = next;
+  renderQuoteBlocks();
+  if (typeof showToast === 'function') {
+    showToast(dir === 'up' ? 'Цитаты выше текущего блока удалены' : 'Цитаты ниже текущего блока удалены');
+  }
+}
+
+function clearAllQuotesKeepReplies() {
+  commitActiveBlockReply(false);
+  pushQuoteHistory();
+  replyQuoteBlocks = replyQuoteBlocks
+    .filter(b => b.reply && b.reply.trim())
+    .map(b => ({ type: 'text', text: '', reply: b.reply.trim() }));
+  if (!replyQuoteBlocks.length) {
+    const ta = document.getElementById('compText');
+    if (ta) { ta.classList.remove('hidden'); ta.value = '...'; ta.focus(); ta.setSelectionRange(0, 3); }
+  }
+  renderQuoteBlocks();
+}
+
+// Функция меню удаления квот блоками
+function showQuoteTrimMenu(idx) {
+  document.getElementById('gwQuoteTrimModal')?.remove();
+  const ov = Object.assign(document.createElement('div'), {
+    id: 'gwQuoteTrimModal',
+    style: 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;padding:16px;'
+  });
+  ov.innerHTML = `
+    <div style="background:#1c253b;border:1px solid var(--border);border-radius:8px;padding:14px;max-width:300px;width:100%;display:flex;flex-direction:column;gap:8px;">
+      <div style="color:var(--gold);font-weight:bold;text-align:center;margin-bottom:4px;">Удаление цитат</div>
+      <button type="button" id="gwQtUp" style="padding:10px;text-align:left;">▲ Удалить до начала</button>
+      <button type="button" id="gwQtDown" style="padding:10px;text-align:left;">▼ Удалить до конца</button>
+      <button type="button" id="gwQtAll" style="padding:10px;text-align:left;color:var(--red);">✕ Удалить все цитаты</button>
+      <button type="button" id="gwQtCancel" style="padding:8px;margin-top:4px;opacity:0.8;">Отмена</button>
+    </div>`;
+  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  document.body.appendChild(ov);
+  ov.querySelector('#gwQtUp').onclick = () => { ov.remove(); trimQuoteBlocks(idx, 'up'); };
+  ov.querySelector('#gwQtDown').onclick = () => { ov.remove(); trimQuoteBlocks(idx, 'down'); };
+  ov.querySelector('#gwQtAll').onclick = () => { ov.remove(); clearAllQuotesKeepReplies(); };
+  ov.querySelector('#gwQtCancel').onclick = () => ov.remove();
 }
 
 function renderQuoteBlocks() {
@@ -2224,26 +2377,62 @@ function renderQuoteBlocks() {
   if (!replyQuoteBlocks.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
   box.classList.remove('hidden');
   box.innerHTML = replyQuoteBlocks.map((b, i) => {
+    const isTextOnly = b.type === 'text';
     const cls = b.type === 'origin' ? 'q-block q-block-origin' : ('q-block ' + getQuoteDepthClass(b.text));
     const isEdR = (activeReplyBlockIdx === i), isEdQ = (activeEditQuoteIdx === i), saved = b.reply || '';
-    const mainHtml = isEdQ
-      ? '<div class="q-quote-editor" id="qQuoteEd_' + i + '" onclick="event.stopPropagation()"><div class="q-reply-bar"><button type="button" onclick="commitActiveBlockReply(true)" style="padding:2px 8px;font-size:12px !important;">←<span class="hide-mob"> Готово</span></button><span style="color:#ff9aa8;">Правка цитаты</span></div><textarea id="qQuoteTa_' + i + '" class="q-quote-ta" rows="3">' + esc(b.text) + '</textarea></div>'
-      : '<div class="' + cls + '" data-qidx="' + i + '" onclick="openBlockReply(' + i + ', event)" ondblclick="openEditQuote(' + i + ', event)"><div style="flex:1;min-width:0;">' + esc(b.text) + '</div><div class="q-block-actions"><button type="button" class="q-block-del" onclick="event.stopPropagation();removeQuoteBlock(' + i + ')" title="Удалить">✕</button></div></div>';
+
+    let mainHtml = '';
+    if (!isTextOnly) {
+      mainHtml = isEdQ
+        ? '<div class="q-quote-editor" id="qQuoteEd_' + i + '" onclick="event.stopPropagation()"><div class="q-reply-bar"><button type="button" onclick="commitActiveBlockReply(true)" style="padding:2px 8px;font-size:12px !important;">←<span class="hide-mob"> Готово</span></button><span style="color:#ff9aa8;">Правка цитаты</span></div><textarea id="qQuoteTa_' + i + '" class="q-quote-ta" rows="3">' + esc(b.text) + '</textarea></div>'
+        : '<div class="' + cls + '" data-qidx="' + i + '" onclick="openBlockReply(' + i + ', event)" ondblclick="openEditQuote(' + i + ', event)" oncontextmenu="event.preventDefault();event.stopPropagation();showQuoteTrimMenu(' + i + ')">' +
+            '<div style="flex:1;min-width:0;">' + esc(b.text) + '</div>' +
+            '<div class="q-block-actions">' +
+              '<button type="button" class="q-block-edit" onclick="event.stopPropagation();trimQuoteBlocks(' + i + ', \'up\')" title="Удалить отсюда до начала">▲</button>' +
+              '<button type="button" class="q-block-edit" onclick="event.stopPropagation();trimQuoteBlocks(' + i + ', \'down\')" title="Удалить отсюда до конца">▼</button>' +
+              '<button type="button" class="q-block-del" onclick="event.stopPropagation();removeQuoteBlock(' + i + ')" title="Удалить этот блок">✕</button>' +
+            '</div>' +
+          '</div>';
+    }
+
     let sub = '';
-    if (isEdR) sub = '<div class="q-reply-editor" id="qReplyEd_' + i + '" onclick="event.stopPropagation()"><div class="q-reply-bar"><button type="button" onclick="commitActiveBlockReply(true)" style="padding:2px 8px;font-size:12px !important;">←<span class="hide-mob"> Готово</span></button><span class="hide-mob">Ctrl+Enter или Esc</span></div><textarea id="qReplyTa_' + i + '" class="q-reply-ta" rows="3">' + (saved ? esc(saved) : '...') + '</textarea></div>';
-    else if (saved) sub = '<div class="q-reply-saved" onclick="openBlockReply(' + i + ', event)">' + esc(saved) + '</div>';
+    if (isEdR) {
+      sub = '<div class="q-reply-editor" id="qReplyEd_' + i + '" onclick="event.stopPropagation()"><div class="q-reply-bar"><button type="button" onclick="commitActiveBlockReply(true)" style="padding:2px 8px;font-size:12px !important;">←<span class="hide-mob"> Готово</span></button><span class="hide-mob">Ctrl+Enter или Esc</span></div><textarea id="qReplyTa_' + i + '" class="q-reply-ta" rows="3">' + (saved ? esc(saved) : '...') + '</textarea></div>';
+    } else if (saved || isTextOnly) {
+      sub = '<div class="q-reply-saved" onclick="openBlockReply(' + i + ', event)" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
+        '<div style="flex:1;min-width:0;">' + esc(saved || '...') + '</div>' +
+        (isTextOnly ? '<button type="button" class="q-block-del" onclick="event.stopPropagation();removeQuoteBlock(' + i + ')" title="Удалить ответ">✕</button>' : '') +
+      '</div>';
+    }
     return '<div class="q-item-wrap">' + mainHtml + sub + '</div>';
   }).join('');
 
   box.querySelectorAll('.q-block').forEach(el => {
-    let sx = 0, sy = 0;
-    el.addEventListener('touchstart', e => { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
+    let sx = 0, sy = 0, lpTimer = null, longTriggered = false;
+    el.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1) return;
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; longTriggered = false;
+      const idx = parseInt(el.getAttribute('data-qidx'), 10);
+      lpTimer = setTimeout(() => {
+        longTriggered = true;
+        if (navigator.vibrate) navigator.vibrate(30);
+        showQuoteTrimMenu(idx);
+      }, 500);
+    }, { passive: true });
     el.addEventListener('touchmove', e => {
       if (!sx || e.touches.length !== 1) return;
       const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
-      if (dx < -15 && Math.abs(dx) > Math.abs(dy)) { el.style.transform = 'translateX(' + Math.max(dx, -140) + 'px)'; el.style.opacity = String(Math.max(0.25, 1 + dx / 180)); }
+      if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+        if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+      }
+      if (dx < -15 && Math.abs(dx) > Math.abs(dy)) {
+        el.style.transform = 'translateX(' + Math.max(dx, -140) + 'px)';
+        el.style.opacity = String(Math.max(0.25, 1 + dx / 180));
+      }
     }, { passive: true });
     el.addEventListener('touchend', e => {
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+      if (longTriggered) { e.preventDefault(); e.stopImmediatePropagation(); longTriggered = false; return; }
       if (!sx || e.changedTouches.length !== 1) return;
       const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = 0; sy = 0;
       if (dx < -60 && Math.abs(dx) > Math.abs(dy) * 1.2) {
@@ -2251,7 +2440,7 @@ function renderQuoteBlocks() {
         el.style.transform = 'translateX(-100%)'; el.style.opacity = '0';
         setTimeout(() => removeQuoteBlock(idx), 160);
       } else { el.style.transform = ''; el.style.opacity = '1'; }
-    }, { passive: true });
+    }, { passive: false });
   });
 
   const bindEditor = (taId, edId) => {
@@ -2270,8 +2459,7 @@ function renderQuoteBlocks() {
   if (activeReplyBlockIdx >= 0) bindEditor('qReplyTa_' + activeReplyBlockIdx, 'qReplyEd_' + activeReplyBlockIdx);
   if (activeEditQuoteIdx >= 0) bindEditor('qQuoteTa_' + activeEditQuoteIdx, 'qQuoteEd_' + activeEditQuoteIdx);
 }
-
-
+// конец Новой функции удаления квот
 
 function toggleFromMenu(e) {
   if (e) e.stopPropagation();
@@ -2433,9 +2621,43 @@ function openComposer(mode, replyObj) {
         else break;
       }
     }
+
+//     if (firstGrp.length) replyQuoteBlocks.push({ type: 'quote', text: firstGrp.join('\n'), reply: '' });
+//    for (; idx < bodyLines.length; idx++) if (stripPfx(bodyLines[idx])) replyQuoteBlocks.push({ type: 'quote', text: addQuoteLevel(bodyLines[idx], initials), reply: '' });
+//    const cleanFooter = footerLines.filter(l => l.trim());
+
+// Группировка по абзацам и уровням вложенности квот:
     if (firstGrp.length) replyQuoteBlocks.push({ type: 'quote', text: firstGrp.join('\n'), reply: '' });
-    for (; idx < bodyLines.length; idx++) if (stripPfx(bodyLines[idx])) replyQuoteBlocks.push({ type: 'quote', text: addQuoteLevel(bodyLines[idx], initials), reply: '' });
+
+    let curSig = null, curPara = [];
+    const flushPara = () => {
+      if (curPara.length) {
+        replyQuoteBlocks.push({ type: 'quote', text: curPara.join('\n'), reply: '' });
+        curPara = [];
+      }
+      curSig = null;
+    };
+
+    for (; idx < bodyLines.length; idx++) {
+      const rawLine = bodyLines[idx];
+      const clean = stripPfx(rawLine);
+      if (!clean) {
+        flushPara();
+        continue;
+      }
+      const sig = getPfx(rawLine); // Учитываем и автора, и глубину вложенности (>, >>, >>>)
+      if (curSig !== null && sig !== curSig) {
+        flushPara();
+      }
+      curSig = sig;
+      curPara.push(addQuoteLevel(rawLine, initials));
+    }
+    flushPara();
+
     const cleanFooter = footerLines.filter(l => l.trim());
+
+
+
     if (cleanFooter.length) replyQuoteBlocks.push({ type: 'origin', text: cleanFooter.map(l => addQuoteLevel(l, initials)).join('\n'), reply: '' });
     renderQuoteBlocks();
   } else {
@@ -2558,10 +2780,19 @@ async function submitMessage() {
       if (greetVal) parts.push(greetVal);
       if (replyQuoteBlocks.length) {
         const chunks = [];
+
+// Старый цикл сборки текста при отправке
+//        for (const b of replyQuoteBlocks) {
+//          chunks.push(b.text);
+//          if (b.reply && b.reply.trim()) { chunks.push(''); chunks.push(b.reply.trim()); chunks.push(''); }
+//        }
+
+// Новый цикл сборки текста при отправке
         for (const b of replyQuoteBlocks) {
-          chunks.push(b.text);
+          if (b.text && b.text.trim()) chunks.push(b.text);
           if (b.reply && b.reply.trim()) { chunks.push(''); chunks.push(b.reply.trim()); chunks.push(''); }
         }
+
         while (chunks.length && chunks[0] === '') chunks.shift();
         while (chunks.length && chunks[chunks.length - 1] === '') chunks.pop();
         if (chunks.length) parts.push(chunks.join('\n'));

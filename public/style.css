@@ -117,10 +117,10 @@ body, input, textarea, select, button, pre, .msg-body, .msg-subj, .area-name {
 }
 .q-block:hover .q-block-del { opacity: 1; background: rgba(255, 107, 107, 0.15); }
 
+/* Cкрывать только .q-block-del (крестик удаления на телефонах, где удаление работает свайпом влево) - никак не мешает кнопкам ▲ и ▼ (.q-block-edit) на десктопе. */
 @media (hover: none), (pointer: coarse), (max-width: 768px) {
   .q-block-del { display: none !important; }
 }
-
 
 .q-item-wrap {
   border-bottom: 1px solid rgba(255, 255, 255, 0.16);
@@ -577,7 +577,8 @@ body.split-v #splitLeftPane .badge {
 #settingsMenu::-webkit-scrollbar-thumb { border-width: 0; border-radius: 2px; }
 
 /* Полноразмерное растягивание редактора сообщения и пересылки */
-#composeView:not(.hidden) {
+/* 
+  #composeView:not(.hidden) {
   display: flex !important;
   flex-direction: column !important;
   flex: 1 1 auto !important;
@@ -598,6 +599,50 @@ body.split-v #splitLeftPane .badge {
   height: 100% !important;
   resize: vertical !important;
 }
+*/
+/* Полноразмерное растягивание редактора с фиксированной шапкой и скроллом цитат */
+#composeView:not(.hidden) {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  height: calc(100dvh - 74px) !important;
+  max-height: calc(100dvh - 74px) !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+#composeView .compose-card {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+#composeView .compose-top {
+  flex-shrink: 0 !important;
+}
+#composeView #quoteBlocksBox {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+}
+#composeView #compText:not(.hidden) {
+  display: block !important;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-height: 180px !important;
+  height: 100% !important;
+  overflow-y: auto !important;
+  resize: none !important;
+}
+body.split-v #composeView:not(.hidden),
+body.split-h #composeView:not(.hidden) {
+  height: 100% !important;
+  max-height: 100% !important;
+  min-height: 0 !important;
+}
+
 body.split-v #composeView:not(.hidden),
 body.split-h #composeView:not(.hidden) {
   min-height: 100% !important;
