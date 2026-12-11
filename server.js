@@ -1,4 +1,4 @@
-// Copyright (c) 2026 2:50/700
+// Copyright (c) 2023-2026 2:50/700
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 const fs = require('fs');
@@ -315,9 +315,39 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-app.get('/api/me', authMiddleware, (req, res) => {
-  res.json({ user: req.user });
+// Старая короткая проверка
+//app.get('/api/me', authMiddleware, (req, res) => {
+//  res.json({ user: req.user });
+//});
+
+// Новая длинная проверка
+app.get('/api/me', authMiddleware, async (req, res) => {
+  try {
+    const q = await pool.query('SELECT * FROM goldweb_users WHERE id = $1', [req.user.id]);
+    const u = q.rows.at(0);
+    if (u) {
+      Object.assign(req.user, {
+        ftn_address: u.ftn_address,
+        ftn_name: u.ftn_name,
+        origin: u.origin,
+        post_ftn_address: u.post_ftn_address || '',
+        is_admin: u.is_admin,
+        is_demo: Boolean(u.is_demo),
+        mod_areas: JSON.parse(u.mod_areas || '[]'),
+        ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]'),
+        settings_json: u.settings_json || {}
+      });
+      for (const [k, v] of sessions.entries()) {
+        if (v.id === req.user.id) sessions.set(k, req.user);
+      }
+      if (typeof saveSessions === 'function') saveSessions();
+    }
+    res.json({ user: req.user });
+  } catch (e) {
+    res.json({ user: req.user });
+  }
 });
+// конец новой длинной проверки
 
 app.get("/api/areas", authMiddleware, async (req, res) => {
   try {
@@ -651,23 +681,37 @@ app.get("/api/audit", authMiddleware, (req, res) => {
   res.json({ lines: fs.existsSync(AUDIT_LOG) ? fs.readFileSync(AUDIT_LOG, "utf8").trim().split("\n").slice(-100) : [] });
 });
 
+
+// replace app.post
+
 app.post('/api/me/profile', authMiddleware, async (req, res) => {
   try {
     const ftnName = String(req.body.ftn_name || req.user.ftn_name).trim().slice(0, 35);
     const origin = String(req.body.origin || req.user.origin).trim().slice(0, 120);
-    let modAreas = (!req.user.is_demo && Array.isArray(req.body.mod_areas)) ? [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))] : [];
+    let modAreas = (!req.user.is_demo && Array.isArray(req.body.mod_areas))
+      ? [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))]
+      : [];
+
+    // Фильтруем только по эхам, которые [RW] для этого пользователя в GoldWeb (подписка или адрес узла)
     if (modAreas.length) {
       const postAddr = getPostAddr(req.user);
-      const rwQ = postAddr === NODE_ADDR
-        ? await pool.query("SELECT UPPER(name) AS name FROM echoarea")
-        : await pool.query("SELECT UPPER(a.name) AS name FROM echoarea a JOIN links l ON l.ftn_address = $1 JOIN subscription s ON s.echoarea_id = a.id AND s.link_id = l.id WHERE COALESCE(a.wlevel, 0) <= COALESCE((SELECT value::int FROM linkoptions WHERE link_id = l.id AND name = 'level'), 0)", [postAddr]);
+      const rwQ = await pool.query(
+        "SELECT UPPER(a.name) AS name FROM echoarea a " +
+        "WHERE $1 = $2 OR EXISTS(" +
+          "SELECT 1 FROM subscription s JOIN links l ON l.id = s.link_id " +
+          "WHERE s.echoarea_id = a.id AND l.ftn_address = $1" +
+        ")",
+        [postAddr, NODE_ADDR]
+      );
       const rwSet = new Set(rwQ.rows.map(r => r.name));
       modAreas = modAreas.filter(x => rwSet.has(x));
     }
+
     const prevSettings = (req.user.settings_json && typeof req.user.settings_json === 'object') ? req.user.settings_json : {};
     const nextSettings = (req.body.settings_json && typeof req.body.settings_json === 'object')
       ? Object.assign({}, prevSettings, req.body.settings_json)
       : prevSettings;
+
     await pool.query(
       'UPDATE goldweb_users SET ftn_name = $1, origin = $2, mod_areas = $3, settings_json = $4::jsonb WHERE id = $5',
       [ftnName, origin, JSON.stringify(modAreas), JSON.stringify(nextSettings), req.user.id]
@@ -679,6 +723,8 @@ app.post('/api/me/profile', authMiddleware, async (req, res) => {
     res.json({ ok: true, user: req.user });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
+// replace app.post end
 
 app.get('/api/users', authMiddleware, async (req, res) => {
   try {
