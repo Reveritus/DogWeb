@@ -325,6 +325,12 @@ async function initDb() {
     ');'
   );
 
+  await pool.query("ALTER TABLE goldweb_todo ADD COLUMN IF NOT EXISTS solution TEXT DEFAULT '';");
+  await pool.query("ALTER TABLE goldweb_todo ADD COLUMN IF NOT EXISTS priority VARCHAR(16) DEFAULT 'yellow';");
+  await pool.query("UPDATE goldweb_todo SET priority = 'green' WHERE priority = 'yellow' OR priority IS NULL OR priority = '';");
+  await pool.query("UPDATE goldweb_todo SET priority = 'yellow' WHERE priority = 'orange';");
+  await pool.query("ALTER TABLE goldweb_todo ALTER COLUMN priority SET DEFAULT 'green';");
+
   const adminUser = process.env.WEB_USER || 'user';
   const adminPass = process.env.WEB_PASS || 'admin123';
   const exists = await pool.query('SELECT id FROM goldweb_users WHERE username = $1', [adminUser]);
@@ -380,12 +386,6 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// Старая короткая проверка
-//app.get('/api/me', authMiddleware, (req, res) => {
-//  res.json({ user: req.user });
-//});
-
-// Новая длинная проверка
 app.get('/api/me', authMiddleware, async (req, res) => {
   try {
     const q = await pool.query('SELECT * FROM goldweb_users WHERE id = $1', [req.user.id]);
@@ -412,7 +412,6 @@ app.get('/api/me', authMiddleware, async (req, res) => {
     res.json({ user: req.user });
   }
 });
-// конец новой длинной проверки
 
 app.get("/api/areas", authMiddleware, async (req, res) => {
   try {
@@ -460,39 +459,6 @@ app.get('/api/areas/:id/messages', authMiddleware, async (req, res) => {
   }
 });
 
-//app.post('/api/areas/:id/read', authMiddleware, async (req, res) => {
-//  try {
-//    const areaId = parseInt(req.params.id, 10);
-//    const lastId = parseInt(req.body.last_id || '0', 10);
-//    const hasUnreadArr = Array.isArray(req.body.unread_ids);
-//    const unreadJson = hasUnreadArr ? JSON.stringify([...new Set(req.body.unread_ids.map(Number).filter(n => Number.isFinite(n) && n > 0))].slice(-500)) : null;
-//    if (hasUnreadArr) {
-//      await pool.query(
-//       'INSERT INTO goldweb_lastread (user_id, echoarea_id, last_id, unread_ids) VALUES ($1, $2, $3, $4) ' +
-//        'ON CONFLICT (user_id, echoarea_id) DO UPDATE SET last_id = GREATEST(goldweb_lastread.last_id, EXCLUDED.last_id), unread_ids = EXCLUDED.unread_ids',
-//        [req.user.id, areaId, lastId, unreadJson]
-//      );
-//    } else {
-//      await pool.query(
-//        'INSERT INTO goldweb_lastread (user_id, echoarea_id, last_id) VALUES ($1, $2, $3) ' +
-//        'ON CONFLICT (user_id, echoarea_id) DO UPDATE SET last_id = GREATEST(goldweb_lastread.last_id, EXCLUDED.last_id)',
-//        [req.user.id, areaId, lastId]
-//      );
-//    }
-//    const postAddr = getPostAddr(req.user);
-//    if (postAddr && postAddr !== NODE_ADDR && lastId > 0) {
-//      await pool.query(
-//        'DELETE FROM echomailawait WHERE link_id IN (SELECT id FROM links WHERE ftn_address = $1) ' +
-//        'AND echomail_id IN (SELECT id FROM echomail WHERE echoarea_id = $2 AND id <= $3)',
-//        [postAddr, areaId, lastId]
-//      );
-//    }
-//    res.json({ ok: true });
-//  } catch (e) {
-//    res.status(500).json({ error: e.message });
-//  }
-//});
-
 app.post('/api/areas/:id/read', authMiddleware, async (req, res) => {
   try {
     const areaId = parseInt(req.params.id, 10);
@@ -532,7 +498,6 @@ app.post('/api/areas/:id/read', authMiddleware, async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-
 
 app.post('/api/areas/:id/messages', authMiddleware, async (req, res) => {
   try {
@@ -689,6 +654,7 @@ res.json({ ok: true, pkt: pktFile, msgid: msgid });
 res.status(500).json({ error: e.message });
 }
 });
+
 app.get("/api/areafix/links", authMiddleware, async (req, res) => {
   try {
     const postAddr = getPostAddr(req.user);
@@ -983,7 +949,16 @@ app.post('/api/users', authMiddleware, async (req, res) => {
 
 app.get('/api/todo', authMiddleware, async (req, res) => {
   try {
-    const q = await pool.query('SELECT id, broken, feature, notes, is_fixed, created_by, created_at FROM goldweb_todo ORDER BY is_fixed ASC, id DESC');
+    const isAdmin = Boolean(req.user.is_admin);
+    const solSelect = isAdmin ? 't.solution,' : '\'\' AS solution,';
+    const q = await pool.query(
+      'SELECT t.id, t.broken, t.feature, t.notes, ' + solSelect + ' COALESCE(NULLIF(t.priority, \'\'), \'green\') AS priority, ' +
+      't.is_fixed, t.created_at, ' +
+      'CASE WHEN COALESCE(u.is_admin, FALSE) OR t.created_by = \'Админ\' THEN \'Админ\' ELSE t.created_by END AS created_by ' +
+      'FROM goldweb_todo t ' +
+      'LEFT JOIN goldweb_users u ON LOWER(u.username) = LOWER(t.created_by) ' +
+      'ORDER BY t.is_fixed ASC, CASE COALESCE(t.priority, \'green\') WHEN \'red\' THEN 1 WHEN \'yellow\' THEN 2 ELSE 3 END ASC, t.id DESC'
+    );
     res.json(q.rows);
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -993,18 +968,56 @@ app.get('/api/todo', authMiddleware, async (req, res) => {
 app.post('/api/todo', authMiddleware, async (req, res) => {
   try {
     if (req.user.is_demo) return res.status(403).json({ error: 'Демо-режим: добавление записей запрещено' });
+    const isAdmin = Boolean(req.user.is_admin);
     const broken = String(req.body.broken || '').trim();
     const feature = String(req.body.feature || '').trim();
     const notes = String(req.body.notes || '').trim();
-    if (!broken && !feature && !notes) {
+    const solution = isAdmin ? String(req.body.solution || '').trim() : '';
+    const allowedPrio = ['red', 'yellow', 'green'];
+    const priority = (isAdmin && allowedPrio.includes(req.body.priority)) ? req.body.priority : 'green';
+
+    let createdAt = Date.now();
+    if (isAdmin && req.body.created_at) {
+      const parsed = Number(req.body.created_at);
+      if (Number.isFinite(parsed) && parsed > 0) createdAt = parsed;
+    }
+
+    if (!broken && !feature && !notes && !solution) {
       return res.status(400).json({ error: 'Заполните хотя бы одно поле' });
     }
+    const authorLabel = isAdmin ? 'Админ' : req.user.username;
     const q = await pool.query(
-      'INSERT INTO goldweb_todo (broken, feature, notes, created_by) VALUES ($1, $2, $3, $4) RETURNING *',
-      [broken, feature, notes, req.user.username]
+      'INSERT INTO goldweb_todo (broken, feature, notes, solution, priority, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *',
+      [broken, feature, notes, solution, priority, authorLabel, createdAt]
     );
     writeAudit(req.user, 'TODO_ADD', 'id=' + q.rows[0].id);
     res.json({ ok: true, item: q.rows[0] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.put('/api/todo/:id', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const id = parseInt(req.params.id, 10);
+    const broken = String(req.body.broken || '').trim();
+    const feature = String(req.body.feature || '').trim();
+    const notes = String(req.body.notes || '').trim();
+    const solution = String(req.body.solution || '').trim();
+    const allowedPrio = ['red', 'yellow', 'green'];
+    const priority = allowedPrio.includes(req.body.priority) ? req.body.priority : 'green';
+    const isFixed = Boolean(req.body.is_fixed);
+
+    let createdAt = Number(req.body.created_at);
+    if (!Number.isFinite(createdAt) || createdAt <= 0) createdAt = Date.now();
+
+    await pool.query(
+      'UPDATE goldweb_todo SET broken = $1, feature = $2, notes = $3, solution = $4, priority = $5, created_at = $6, is_fixed = $7 WHERE id = $8',
+      [broken, feature, notes, solution, priority, createdAt, isFixed, id]
+    );
+    writeAudit(req.user, 'TODO_EDIT', `id=${id} prio=${priority} fixed=${isFixed}`);
+    res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
