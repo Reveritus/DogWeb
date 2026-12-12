@@ -1368,3 +1368,76 @@ body:not(.mob-tpl-default) #gwMobBrandArrowSvg.gw-hide-root-arrow {
   background-color: var(--bg, #0a1124);
   box-shadow: 0 -10px 0 var(--bg, #0a1124);
 }
+
+/* Раздел ToDo (зебра, колонки, приглушение исправленных) */
+.todo-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+.todo-form-grid textarea {
+  margin-bottom: 0 !important;
+  resize: vertical;
+}
+.todo-grid-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 1fr 64px;
+  gap: 10px;
+  align-items: start;
+}
+.todo-grid-head {
+  padding: 8px 12px;
+  background: rgba(92, 225, 230, 0.12);
+  border-bottom: 1px solid var(--border);
+  color: var(--cyan);
+  font-weight: bold;
+}
+.todo-cell {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.todo-check-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Приглушение яркости символов при отмеченном чекбоксе "исправлено" */
+.todo-grid-row.todo-fixed {
+  opacity: 0.38 !important;
+  filter: grayscale(65%);
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+.todo-grid-row.todo-fixed .todo-cell {
+  color: var(--muted) !important;
+}
+
+@media (max-width: 760px) {
+  .todo-form-grid {
+    grid-template-columns: 1fr;
+  }
+  .todo-grid-head {
+    display: none;
+  }
+  .todo-grid-row {
+    grid-template-columns: 1fr 56px;
+    gap: 6px 8px;
+  }
+  .todo-grid-row .todo-cell:nth-child(1),
+  .todo-grid-row .todo-cell:nth-child(2),
+  .todo-grid-row .todo-cell:nth-child(3) {
+    grid-column: 1 / 2;
+  }
+  .todo-grid-row .todo-cell[data-lbl]::before {
+    content: attr(data-lbl) " ";
+    color: var(--cyan);
+    font-weight: bold;
+    font-size: 0.85em;
+  }
+  .todo-grid-row .todo-check-cell {
+    grid-column: 2 / 3;
+    grid-row: 1 / 4;
+    align-self: center;
+  }
+}

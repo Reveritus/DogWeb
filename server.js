@@ -22,6 +22,59 @@ if (fs.existsSync(envPath)) {
 }
 
 const app = express();
+
+// динамическое вычисление версии программы из даты файлов и порядкового номера обновления кеша за ту же дату
+const BUILD_STATE_FILE = path.join(__dirname, '.build_state.json');
+
+function getAppVersion() {
+  const pubDir = path.join(__dirname, 'public');
+  let maxMtime = 0;
+
+  try {
+    for (const file of fs.readdirSync(pubDir)) {
+      if (!/\.(js|css|html|json)$/i.test(file) || file === 'sw.js') continue;
+      const st = fs.statSync(path.join(pubDir, file));
+      if (st.mtimeMs > maxMtime) maxMtime = Math.floor(st.mtimeMs);
+    }
+  } catch (e) {}
+
+  const d = maxMtime ? new Date(maxMtime) : new Date();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yy = String(d.getFullYear()).slice(-2);
+  const dateStr = `${dd}.${mm}.${yy}`;
+
+  let state = { date: dateStr, count: 1, lastMtime: maxMtime };
+  try {
+    if (fs.existsSync(BUILD_STATE_FILE)) {
+      const saved = JSON.parse(fs.readFileSync(BUILD_STATE_FILE, 'utf8'));
+      if (saved.date === dateStr) {
+        state.count = Number(saved.count || 1);
+        if (maxMtime > Number(saved.lastMtime || 0)) {
+          state.count += 1;
+        }
+      }
+      state.lastMtime = maxMtime;
+    }
+    fs.writeFileSync(BUILD_STATE_FILE, JSON.stringify(state), 'utf8');
+  } catch (e) {}
+  return `${state.date}-${state.count}`;
+}
+// Динамическая отдача sw.js с актуальной версией кеша
+app.get('/sw.js', (req, res) => {
+  const ver = getAppVersion();
+  const swPath = path.join(__dirname, 'public', 'sw.js');
+  let code = fs.readFileSync(swPath, 'utf8');
+  code = code.replace(/const CACHE_NAME\s*=\s*['"][^'"]+['"];/, `const CACHE_NAME = 'goldweb-${ver}';`);
+  res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(code);
+});
+// Эндпоинт для получения версии клиентом
+app.get('/api/version', (req, res) => {
+  res.json({ version: getAppVersion() });
+});
+
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public'), { etag: false, maxAge: 0, setHeaders: res => res.setHeader('Cache-Control', 'no-store') }));
 
@@ -259,6 +312,18 @@ async function initDb() {
     ');'
   );
   await pool.query("ALTER TABLE goldweb_lastread ADD COLUMN IF NOT EXISTS unread_ids TEXT DEFAULT '[]';");
+
+  await pool.query(
+    'CREATE TABLE IF NOT EXISTS goldweb_todo (' +
+    'id SERIAL PRIMARY KEY,' +
+    'broken TEXT DEFAULT \'\',' +
+    'feature TEXT DEFAULT \'\',' +
+    'notes TEXT DEFAULT \'\',' +
+    'is_fixed BOOLEAN NOT NULL DEFAULT FALSE,' +
+    'created_by VARCHAR(64),' +
+    'created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW()) * 1000' +
+    ');'
+  );
 
   const adminUser = process.env.WEB_USER || 'user';
   const adminPass = process.env.WEB_PASS || 'admin123';
@@ -724,32 +789,10 @@ app.get("/api/audit", authMiddleware, (req, res) => {
   res.json({ lines: fs.existsSync(AUDIT_LOG) ? fs.readFileSync(AUDIT_LOG, "utf8").trim().split("\n").slice(-100) : [] });
 });
 
-
-// replace app.post
-
 app.post('/api/me/profile', authMiddleware, async (req, res) => {
   try {
     const ftnName = String(req.body.ftn_name || req.user.ftn_name).trim().slice(0, 35);
     const origin = String(req.body.origin || req.user.origin).trim().slice(0, 120);
-//
-//    let modAreas = (!req.user.is_demo && Array.isArray(req.body.mod_areas))
-//      ? [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))]
-//      : [];
-    // Фильтруем только по эхам, которые [RW] для этого пользователя в GoldWeb (подписка или адрес узла)
-//    if (modAreas.length) {
-//      const postAddr = getPostAddr(req.user);
-//      const rwQ = await pool.query(
-//        "SELECT UPPER(a.name) AS name FROM echoarea a " +
-//        "WHERE $1 = $2 OR EXISTS(" +
-//          "SELECT 1 FROM subscription s JOIN links l ON l.id = s.link_id " +
-//          "WHERE s.echoarea_id = a.id AND l.ftn_address = $1" +
-//        ")",
-//        [postAddr, NODE_ADDR]
-//      );
-//      const rwSet = new Set(rwQ.rows.map(r => r.name));
-//      modAreas = modAreas.filter(x => rwSet.has(x));
-//    }
-//
     let modAreas = Array.isArray(req.user.mod_areas) ? req.user.mod_areas : [];
     if (!req.user.is_demo && Array.isArray(req.body.mod_areas)) {
       modAreas = [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))];
@@ -767,7 +810,7 @@ app.post('/api/me/profile', authMiddleware, async (req, res) => {
         modAreas = modAreas.filter(x => rwSet.has(x));
       }
     }
-//
+
     const prevSettings = (req.user.settings_json && typeof req.user.settings_json === 'object') ? req.user.settings_json : {};
     const nextSettings = (req.body.settings_json && typeof req.body.settings_json === 'object')
       ? Object.assign({}, prevSettings, req.body.settings_json)
@@ -784,8 +827,6 @@ app.post('/api/me/profile', authMiddleware, async (req, res) => {
     res.json({ ok: true, user: req.user });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
-
-// replace app.post end
 
 app.get('/api/users', authMiddleware, async (req, res) => {
   try {
@@ -934,6 +975,60 @@ app.post('/api/users', authMiddleware, async (req, res) => {
       }
     }
     writeAudit(req.user, 'CREATE_USER', `new_user=${b.username} ftn=${ftnAddr} admin=${isAdmin} level=${levelVal} groups="${groupsVal}" nooutbound=${noOutbound}`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/todo', authMiddleware, async (req, res) => {
+  try {
+    const q = await pool.query('SELECT id, broken, feature, notes, is_fixed, created_by, created_at FROM goldweb_todo ORDER BY is_fixed ASC, id DESC');
+    res.json(q.rows);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/todo', authMiddleware, async (req, res) => {
+  try {
+    if (req.user.is_demo) return res.status(403).json({ error: 'Демо-режим: добавление записей запрещено' });
+    const broken = String(req.body.broken || '').trim();
+    const feature = String(req.body.feature || '').trim();
+    const notes = String(req.body.notes || '').trim();
+    if (!broken && !feature && !notes) {
+      return res.status(400).json({ error: 'Заполните хотя бы одно поле' });
+    }
+    const q = await pool.query(
+      'INSERT INTO goldweb_todo (broken, feature, notes, created_by) VALUES ($1, $2, $3, $4) RETURNING *',
+      [broken, feature, notes, req.user.username]
+    );
+    writeAudit(req.user, 'TODO_ADD', 'id=' + q.rows[0].id);
+    res.json({ ok: true, item: q.rows[0] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/todo/:id/toggle', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const id = parseInt(req.params.id, 10);
+    const isFixed = Boolean(req.body.is_fixed);
+    await pool.query('UPDATE goldweb_todo SET is_fixed = $1 WHERE id = $2', [isFixed, id]);
+    writeAudit(req.user, 'TODO_TOGGLE', `id=${id} is_fixed=${isFixed}`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.delete('/api/todo/:id', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const id = parseInt(req.params.id, 10);
+    await pool.query('DELETE FROM goldweb_todo WHERE id = $1', [id]);
+    writeAudit(req.user, 'TODO_DEL', `id=${id}`);
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });

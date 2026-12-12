@@ -3467,7 +3467,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js?v=1796607143000').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
+(async function() { applyFontSettings(); syncSettingsMenuState(); await openIdb(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(r => r.update()).catch(() => {}); await probeNetworkStatus(); if (token && currentUser) { enterApp(); startPendingTossWatcher(); setTimeout(checkPendingTossingStatus, 3000); } })();
 
 (function(){
   const bg = getComputedStyle(document.body).backgroundColor;
@@ -4323,3 +4323,41 @@ document.addEventListener("click", e => {
     return origMarkSection.apply(this, arguments);
   };
 })();
+
+async function renderAppVersionLabel() {
+  let ver = '';
+  try {
+    const res = await fetch('/api/version', { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      ver = data.version || '';
+    }
+  } catch (e) {}
+
+  if (!ver && 'caches' in window) {
+    try {
+      const keys = await caches.keys();
+      const gwKey = keys.find(k => k.startsWith('goldweb-'));
+      if (gwKey) ver = gwKey.replace(/^goldweb-(static-v)?/, '');
+    } catch (e) {}
+  }
+
+  if (!ver) return;
+
+  // Ищем элемент, содержащий "GoldWeb v1.0" (в окне "О программе" или футере)
+  const candidates = [...document.querySelectorAll('#aboutView *, footer *, .brand *')];
+  for (const el of candidates) {
+    if (el.children.length === 0 && /GoldWeb\s*v?1\.0/i.test(el.textContent || '')) {
+      let sub = el.parentElement.querySelector('.gw-build-ver');
+      if (!sub) {
+        sub = document.createElement('div');
+        sub.className = 'gw-build-ver';
+        sub.style.cssText = 'font-size:0.85em;color:var(--cyan);margin-top:2px;';
+        el.insertAdjacentElement('afterend', sub);
+      }
+      sub.textContent = ver;
+    }
+  }
+}
+
+document.addEventListener('DOMContentLoaded', renderAppVersionLabel);

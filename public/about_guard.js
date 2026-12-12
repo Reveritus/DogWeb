@@ -8,6 +8,46 @@
       _0x6f[_0x70]=_0x5e.charCodeAt(_0x70)^_0x1a[_0x70%_0x1a.length]^((_0x70*7+13)&255);
     return new TextDecoder('utf-8').decode(_0x6f);
   };
+
+  let cachedVer = '';
+  async function getBuildVer() {
+    if (cachedVer) return cachedVer;
+    try {
+      const r = await fetch('/api/version', { cache: 'no-store' });
+      if (r.ok && (r.headers.get('content-type') || '').includes('json')) {
+        const d = await r.json();
+        if (d.version) { cachedVer = d.version; return cachedVer; }
+      }
+    } catch (e) {}
+    if ('caches' in window) {
+      try {
+        const keys = await caches.keys();
+        const k = keys.find(x => x.startsWith('goldweb-'));
+        if (k) { cachedVer = k.replace(/^goldweb-(static-v)?/, ''); return cachedVer; }
+      } catch (e) {}
+    }
+    return '';
+  }
+
+  async function renderAboutVersion() {
+    const view = document.getElementById('aboutView');
+    if (!view) return;
+    const ver = await getBuildVer();
+    if (!ver) return;
+    const target = [...view.querySelectorAll('*')].find(
+      el => el.children.length === 0 && /GoldWeb\s*v?1\.0/i.test(el.textContent || '')
+    );
+    if (!target) return;
+    let badge = document.getElementById('aboutBuildVerRow');
+    if (!badge) {
+      badge = document.createElement('div');
+      badge.id = 'aboutBuildVerRow';
+      badge.style.cssText = 'color:var(--cyan);font-size:0.88em;margin-top:2px;';
+      target.insertAdjacentElement('afterend', badge);
+    }
+    if (badge.textContent !== ver) badge.textContent = ver;
+  }
+
   const _0x81=()=>{
     let _0x92=0;
     for(let _0xa3=0;_0xa3<_0x2b.length;_0xa3++){
@@ -18,6 +58,7 @@
       if(_0xf8&&_0xf8.textContent!==_0xc5)_0xf8.textContent=_0xc5;
     }
     if(_0x92!==114276){const _0x11=document.getElementById('aboutView');if(_0x11)_0x11.innerHTML='';}
+    else { renderAboutVersion(); }
   };
   window.openAbout=function(){
     const _0x22=document.getElementById('aboutView');

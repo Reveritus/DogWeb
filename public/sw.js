@@ -1,8 +1,8 @@
 // Copyright (c) 2023-2026 2:50/700
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-const CACHE_NAME = 'goldweb-static-v2026-12-12';
-const ASSETS = ['/', '/index.html', '/app.js', '/style.css', '/manifest.json', '/forward.js', '/mob_menu_fix.js', '/about_guard.js'];
+const CACHE_NAME = 'goldweb-static-v12-3';
+const ASSETS = ['/', '/index.html', '/app.js', '/style.css', '/manifest.json', '/forward.js', '/mob_menu_fix.js', '/about_guard.js', '/todo.js'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
