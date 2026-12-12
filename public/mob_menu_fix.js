@@ -727,48 +727,73 @@ window.deleteDraftItem = async function(draftId) {
 //};
 
 // Прямая кнопка "Пометить новым" для текущего открытого письма (эхи и Нетмейл)
-window.markCurrentUnread = async function(e) {
-  if (e && e.stopPropagation) e.stopPropagation();
-  const m = (typeof currentMsgs !== 'undefined' && Array.isArray(currentMsgs) && typeof currentMsgIdx === 'number') ? currentMsgs[currentMsgIdx] : null;
-  if (!m) return;
-  const isNm = !currentArea || m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL';
-  if (isNm) {
-    if (typeof getReadNetmailSet === 'function' && typeof saveReadNetmailSet === 'function') {
-      const s = getReadNetmailSet(); s.delete(Number(m.id)); saveReadNetmailSet(s);
-    }
-    if (typeof renderNetmail === 'function') renderNetmail();
-    if (typeof renderAreas === 'function') renderAreas();
-  } else {
-    const aId = Number(m.echoarea_id || currentArea.id);
-    const aObj = (typeof areas !== 'undefined' ? areas : []).find(x => Number(x.id) === aId);
-    const fSet = typeof getEchoForcedUnreadSet === 'function' ? getEchoForcedUnreadSet(aId) : new Set();
-    fSet.add(Number(m.id));
-    if (typeof saveEchoForcedUnreadSet === 'function') saveEchoForcedUnreadSet(aId, fSet);
-    const curLr = Number(aObj?.last_read_id || currentArea?.last_read_id || 0);
-    const newLr = (curLr >= Number(m.id)) ? Math.max(0, Number(m.id) - 1) : curLr;
-    if (aObj) {
-      aObj.last_read_id = newLr;
-      aObj.unread_msgs = (typeof isEchoMsgUnread === 'function' && Array.isArray(currentMsgs))
-        ? currentMsgs.filter(x => isEchoMsgUnread(x, newLr, fSet)).length
-        : Math.max(1, Number(aObj.unread_msgs || 0) + 1);
-    }
-    if (currentArea && Number(currentArea.id) === aId) currentArea.last_read_id = newLr;
-    if (typeof api === 'function' && (typeof appIsOnline === 'undefined' || appIsOnline)) {
-      await api('/api/areas/' + aId + '/read', {
-        method: 'POST',
-        body: JSON.stringify({ last_id: newLr, unread_ids: [...fSet], force_reset: true })
-      }).catch(() => {});
-    }
-    if (typeof renderAreaMsgs === 'function') renderAreaMsgs();
-    if (typeof renderAreas === 'function') renderAreas();
-  }
-  if (typeof showToast === 'function') showToast('Сообщение отмечено как новое');
-};
+//window.markCurrentUnread = async function(e) {
+//  if (e && e.stopPropagation) e.stopPropagation();
+//  const m = (typeof currentMsgs !== 'undefined' && Array.isArray(currentMsgs) && typeof currentMsgIdx === 'number') ? currentMsgs[currentMsgIdx] : null;
+//  if (!m) return;
+//  const uid = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : 0;
+//  const isNm = !currentArea || m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL';
 
+//  if (isNm) {
+//    if (typeof getReadNetmailSet === 'function') {
+//      const s = getReadNetmailSet();
+//      s.delete(Number(m.id));
+//      localStorage.setItem('gw_read_nm_' + uid, JSON.stringify([...s].slice(-500)));
+//    }
+////
+//    if (typeof syncNetmailReadToServer === 'function') syncNetmailReadToServer([...s].slice(-500));
+////
+//    if (typeof updateNetmailBadge === 'function') updateNetmailBadge();
+//    if (typeof renderNetmail === 'function') renderNetmail();
+//    if (typeof renderAreas === 'function') renderAreas();
+//  } else {
+//    const aId = Number(m.echoarea_id || currentArea.id);
+//    const aObj = (typeof areas !== 'undefined' ? areas : []).find(x => Number(x.id) === aId);
+//    const fSet = typeof getEchoForcedUnreadSet === 'function' ? getEchoForcedUnreadSet//(aId) : new Set();
+//    fSet.add(Number(m.id));
+//    if (typeof saveEchoForcedUnreadSet === 'function') saveEchoForcedUnreadSet(aId, fSet);
+//
+//    const curLr = Number(aObj?.last_read_id || currentArea?.last_read_id || 0);
+//    const newLr = (curLr >= Number(m.id)) ? Math.max(0, Number(m.id) - 1) : curLr;
+//    if (aObj) {
+//      aObj.last_read_id = newLr;
+//      aObj.unread_msgs = (typeof isEchoMsgUnread === 'function' && Array.isArray(currentMsgs))
+//        ? currentMsgs.filter(x => isEchoMsgUnread(x, newLr, fSet)).length
+//        : Math.max(1, Number(aObj.unread_msgs || 0) + 1);
+//    }
+//    if (currentArea && Number(currentArea.id) === aId) currentArea.last_read_id = newLr;
+//    try { localStorage.setItem('gw_areas_cache_' + uid, JSON.stringify(areas)); } catch (err) {}
+//
+//    if (typeof api === 'function' && (typeof appIsOnline === 'undefined' || appIsOnline)) {
+//      await api('/api/areas/' + aId + '/read', {
+//        method: 'POST',
+//        body: JSON.stringify({ last_id: newLr, unread_ids: [...fSet], force_reset: true //})
+//      }).catch(() => {});
+//    }
+//    if (typeof renderAreaMsgs === 'function') renderAreaMsgs();
+//    if (typeof renderAreas === 'function') renderAreas();
+//  }
+//
+//  if (typeof showToast === 'function') showToast('Сообщение отмечено как новое');
+
+  // В полноэкранном режиме возвращаемся в список сообщений, чтобы не переоткрывать письмо заново
+//  const isSplit = document.body.classList.contains('split-v') || document.body.classList.contains('split-h');
+//  if (!isSplit && typeof backFromRead === 'function') {
+//    backFromRead();
+//  }
+//};
+
+// Поиск кнопки "Пометить новым" по id в index.html
 document.addEventListener('DOMContentLoaded', () => {
   const btn = document.getElementById('btnReadMarkUnread');
   if (btn) btn.onclick = window.markCurrentUnread;
 });
+
+// Поиск кнопки "Пометить новым" по тексту кнопки
+//document.addEventListener('DOMContentLoaded', () => {
+//  const btn = document.getElementById('btnReadMarkUnread') || [...document.querySelectorAll('#readView .toolbar button')].find(b => /новым|непрочитан/i.test(b.textContent));
+//  if (btn) btn.onclick = window.markCurrentUnread;
+//});
 
 // При прочтении сообщения сразу обновляем список сообщений (снимаем жирность) и счётчик в общем списке эх
 const _origOpenMsgFinal = window.openMessage;

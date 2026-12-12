@@ -767,7 +767,8 @@ async function backgroundPoll() {
       let areasChanged = freshAreas.length !== (areas || []).length;
       areas = freshAreas.map(a => {
         const prev = prevMap.get(Number(a.id));
-        const lr = Math.max(Number(a.last_read_id || 0), prev ? Number(prev.last_read_id || 0) : 0);
+//        const lr = Math.max(Number(a.last_read_id || 0), prev ? Number(prev.last_read_id || 0) : 0); // <- старые подсчеты ластридов
+const lr = Number(a.last_read_id || 0); // <- сервер теперь - источник правды!
         if (Array.isArray(a.unread_ids)) saveEchoForcedUnreadSet(a.id, new Set(a.unread_ids), true);
         const unread = Math.max(0, Number(a.unread_msgs || 0));
 //        if (!prev || Number(prev.unread_msgs || 0) !== unread || Number(prev.total_msgs || 0) !== Number(a.total_msgs || 0) || Number(prev.max_id || 0) !== Number(a.max_id || 0)) {
@@ -786,7 +787,8 @@ async function backgroundPoll() {
       if (currentArea && !currentArea.is_virtual && !currentArea.is_drafts) {
         const upCur = areas.find(a => Number(a.id) === Number(currentArea.id));
         if (upCur) {
-          currentArea.last_read_id = Math.max(Number(currentArea.last_read_id || 0), Number(upCur.last_read_id || 0));
+//          currentArea.last_read_id = Math.max(Number(currentArea.last_read_id || 0), Number(upCur.last_read_id || 0)); // <- старая
+          currentArea.last_read_id = Number(upCur.last_read_id || 0); // <- новая
           currentArea.unread_msgs = upCur.unread_msgs;
           currentArea.total_msgs = upCur.total_msgs;
           if (!document.getElementById("areaMsgsView").classList.contains("hidden")) document.getElementById("currentAreaTitle").innerHTML = esc(currentArea.name) + getDeltaTag(currentArea);
@@ -840,6 +842,20 @@ async function backgroundPoll() {
         if (!document.getElementById("netmailView").classList.contains("hidden") && !nmSelectMode) renderNetmail();
       }
     }
+// проверка nm_read через /API/me
+    const meFresh = await api("/api/me");
+    if (meFresh && meFresh.user && meFresh.user.settings_json && Array.isArray(meFresh.user.settings_json.nm_read)) {
+      const uid = currentUser ? currentUser.id : 0;
+      const lsKey = "gw_read_nm_" + uid;
+      const nextJson = JSON.stringify(meFresh.user.settings_json.nm_read);
+      if (localStorage.getItem(lsKey) !== nextJson) {
+        localStorage.setItem(lsKey, nextJson);
+        updateNetmailBadge(netmailMsgs);
+        if (!document.getElementById("areasView").classList.contains("hidden")) renderAreas();
+        if (!document.getElementById("netmailView").classList.contains("hidden") && !nmSelectMode) renderNetmail();
+      }
+    }
+// конец проверки nm_read
   } catch (e) {
   } finally {
     isBgPolling = false;
@@ -1036,6 +1052,16 @@ async function reloadAppPage(hardReset) {
     window.location.replace(url.toString());
     return;
   }
+// Убираем одноразовый параметр ?_cb=... из адресной строки, чтобы вкладка не перезагружалась с нуля
+(function cleanCacheBusterParam() {
+  try {
+    const u = new URL(window.location.href);
+    if (u.searchParams.has('_cb')) {
+      u.searchParams.delete('_cb');
+      window.history.replaceState({}, document.title, u.pathname + u.search + u.hash);
+    }
+  } catch (e) {}
+})();
   window.location.reload();
 }
 
@@ -1814,7 +1840,11 @@ function applyServerProfileSettings(u) {
   if (s.scoring && typeof s.scoring === 'object') localStorage.setItem('gw_scoring_' + uid, JSON.stringify(s.scoring));
   if (s.stars_map && typeof s.stars_map === 'object') localStorage.setItem('gw_stars_' + uid, JSON.stringify(s.stars_map));
   if (typeof s.mob_tpl === 'string' && s.mob_tpl) { localStorage.setItem('gw_mob_tpl', s.mob_tpl); if (typeof applyMobTplSetting === 'function') applyMobTplSetting();
-  if (Array.isArray(s.echo_masks)) localStorage.setItem('gw_echo_masks_' + uid, s.echo_masks.join(', ')); }
+  if (Array.isArray(s.echo_masks)) localStorage.setItem('gw_echo_masks_' + uid, s.echo_masks.join(', '));
+//
+  if (Array.isArray(s.nm_read)) localStorage.setItem('gw_read_nm_' + uid, JSON.stringify(s.nm_read));
+//
+ }
 }
 
 
@@ -2972,11 +3002,28 @@ function updateNetmailBadge(list) {
   const cnt = (list || netmailMsgs || []).filter(m => myAddrs.includes(m.to_address) && !myAddrs.includes(m.from_address) && !readSet.has(Number(m.id))).length;
   el.textContent = cnt;
 }
-function markNetmailRead(id) {
-  const s = getReadNetmailSet(); s.add(Number(id));
-  localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify([...s].slice(-500)));
-  updateNetmailBadge();
+
+//
+function syncNetmailReadToServer(arr) {
+  window._gwLastNmSyncTs = Date.now();
+  if (token && currentUser && appIsOnline) {
+    api('/api/me/profile', { method: 'POST', body: JSON.stringify({ settings_json: { nm_read: arr } }) }).catch(() => {});
+  }
 }
+//
+function markNetmailRead(id) {
+  if (window._gwSkipAutoReadNmId === Number(id)) {
+    window._gwSkipAutoReadNmId = null;
+    return;
+  }
+  const s = getReadNetmailSet(); s.add(Number(id));
+  const arr = [...s].slice(-500);
+  localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify(arr));
+  updateNetmailBadge();
+  syncNetmailReadToServer(arr);
+}
+//
+
 let nmFilterMode = "all";
 function setNmFilter(mode) {
   nmFilterMode = mode;
@@ -2989,9 +3036,63 @@ function setNmFilter(mode) {
 function markAllNetmailRead() {
   const s = getReadNetmailSet();
   (netmailMsgs || []).forEach(m => { if (m.id) s.add(Number(m.id)); });
-  localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify([...s].slice(-500)));
+  const arr = [...s].slice(-500);
+  localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify(arr));
   updateNetmailBadge(); renderNetmail();
+  syncNetmailReadToServer(arr);
 }
+//
+async function markCurrentUnread(e) {
+  if (e && e.stopPropagation) e.stopPropagation();
+  const m = (Array.isArray(currentMsgs) && typeof currentMsgIdx === 'number') ? currentMsgs[currentMsgIdx] : null;
+  if (!m) return;
+  const uid = currentUser ? currentUser.id : 0;
+  const isNm = !currentArea || m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL';
+
+  if (isNm) {
+    const s = getReadNetmailSet();
+    s.delete(Number(m.id));
+    const arr = [...s].slice(-500);
+    localStorage.setItem("gw_read_nm_" + uid, JSON.stringify(arr));
+    updateNetmailBadge();
+    renderNetmail();
+    renderAreas();
+    syncNetmailReadToServer(arr);
+  } else {
+    const aId = Number(m.echoarea_id || currentArea.id);
+    const aObj = (areas || []).find(x => Number(x.id) === aId);
+    const fSet = getEchoForcedUnreadSet(aId);
+    fSet.add(Number(m.id));
+    saveEchoForcedUnreadSet(aId, fSet, true);
+
+    const curLr = Number(aObj?.last_read_id || currentArea?.last_read_id || 0);
+    const newLr = (curLr >= Number(m.id)) ? Math.max(0, Number(m.id) - 1) : curLr;
+    if (aObj) {
+      aObj.last_read_id = newLr;
+      aObj.unread_msgs = Array.isArray(currentMsgs)
+        ? currentMsgs.filter(x => isEchoMsgUnread(x, newLr, fSet)).length
+        : Math.max(1, Number(aObj.unread_msgs || 0) + 1);
+    }
+    if (currentArea && Number(currentArea.id) === aId) currentArea.last_read_id = newLr;
+    try { localStorage.setItem('gw_areas_cache_' + uid, JSON.stringify(areas)); } catch (err) {}
+
+    renderAreaMsgs();
+    renderAreas();
+    if (appIsOnline) {
+      await api('/api/areas/' + aId + '/read', {
+        method: 'POST',
+        body: JSON.stringify({ last_id: newLr, unread_ids: [...fSet], force_reset: true })
+      }).catch(() => {});
+    }
+  }
+
+  showToast('Сообщение отмечено как новое');
+
+  const isSplit = document.body.classList.contains('split-v') || document.body.classList.contains('split-h');
+  if (!isSplit) backFromRead();
+}
+//
+
 function isIncomingNetmail(m) {
   if (!m || !currentUser) return false;
   const norm = a => String(a || '').trim().toLowerCase().replace(/@.*$/, '').replace(/\.0$/, '');
