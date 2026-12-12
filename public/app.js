@@ -818,17 +818,40 @@ const lr = Number(a.last_read_id || 0); // <- сервер теперь - ист
           }
         }
       }
+//    } else if (currentArea && currentArea.id === "crosspost" && !document.getElementById("areaMsgsView").classList.contains("hidden") && !echoSelectMode) {
+//      const folders = getCrosspostFolders();
+//      const cfg = folders.find(f => f.id === currentArea.cp_id) || folders[0];
+//      if (cfg) {
+//        const nextCp = await getCrosspostMatchesForFolder(cfg);
+//        if (nextCp.length !== (currentMsgs || []).length) {
+//          currentMsgs = nextCp;
+//          renderAreaMsgs();
+//        }
+//      }
+//    }
+// при обновлении currentMsgs внутри backgroundPoll() (и при повторном рендере виртуальной папки) находим текущее открытое письмо по его уник.ID (msgid или id + area_name) и синхронизируем currentMsgIdx - чтобы синхрить находясь внутри виртуальной эхи "МНЕ"
     } else if (currentArea && currentArea.id === "crosspost" && !document.getElementById("areaMsgsView").classList.contains("hidden") && !echoSelectMode) {
       const folders = getCrosspostFolders();
       const cfg = folders.find(f => f.id === currentArea.cp_id) || folders[0];
       if (cfg) {
         const nextCp = await getCrosspostMatchesForFolder(cfg);
-        if (nextCp.length !== (currentMsgs || []).length) {
+        const prevCur = (Array.isArray(currentMsgs) && currentMsgIdx >= 0) ? currentMsgs[currentMsgIdx] : null;
+        const prevSig = (currentMsgs || []).map(m => String(m.area_name || '') + ':' + String(m.id)).join(',');
+        const nextSig = nextCp.map(m => String(m.area_name || '') + ':' + String(m.id)).join(',');
+        if (prevSig !== nextSig) {
           currentMsgs = nextCp;
+          if (prevCur) {
+            const newIdx = currentMsgs.findIndex(x =>
+              (prevCur.msgid && String(x.msgid || '') === String(prevCur.msgid)) ||
+              (Number(x.id) === Number(prevCur.id) && String(x.area_name || '') === String(prevCur.area_name || ''))
+            );
+            if (newIdx >= 0) currentMsgIdx = newIdx;
+          }
           renderAreaMsgs();
         }
       }
     }
+//
 
     const freshNm = await api("/api/netmail");
     if (Array.isArray(freshNm)) {
@@ -1047,23 +1070,24 @@ async function reloadAppPage(hardReset) {
         await Promise.all(regs.map(r => r.update()));
       }
     } catch (e) {}
-    const url = new URL(window.location.href);
-    url.searchParams.set('_cb', Date.now());
-    window.location.replace(url.toString());
+    window.location.replace(window.location.origin + window.location.pathname);
     return;
   }
-// Убираем одноразовый параметр ?_cb=... из адресной строки, чтобы вкладка не перезагружалась с нуля
+  window.location.reload();
+}
+
+// Убираем одноразовый параметр ?_cb=... из адресной строки, если он остался от старой закладки
 (function cleanCacheBusterParam() {
   try {
     const u = new URL(window.location.href);
-    if (u.searchParams.has('_cb')) {
+    if (u.searchParams.has('_cb') || u.searchParams.has('cb')) {
       u.searchParams.delete('_cb');
+      u.searchParams.delete('cb');
       window.history.replaceState({}, document.title, u.pathname + u.search + u.hash);
     }
   } catch (e) {}
 })();
-  window.location.reload();
-}
+
 
 function openAbout() {}
 
@@ -1390,7 +1414,10 @@ function renderAreaMsgs() {
   const lr = Number(currentArea.last_read_id || 0);
   const fSet = getEchoForcedUnreadSet(currentArea.id);
   const onlyUnread = globalOnlyUnread;
-
+// universal check for fix only new in virtual echos
+  const isVirt = Boolean(currentArea && currentArea.is_virtual);
+  const checkUnread = m => isVirt ? isVirtualMsgUnread(m) : isEchoMsgUnread(m, lr, fSet);
+// end universal check
   const fmtMsg = (m, idx, indent) => {
     const unread = (currentArea && currentArea.is_virtual) ? isVirtualMsgUnread(m) : isEchoMsgUnread(m, lr, fSet);
     const dt = m.date ? new Date(Number(m.date)).toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
@@ -1416,7 +1443,10 @@ function renderAreaMsgs() {
   };
 
   if (!echoThreadMode) {
-    const rows = sortMsgItems(currentMsgs.map((m, idx) => ({ m, idx })).filter(({ m }) => !onlyUnread || isEchoMsgUnread(m, lr, fSet)), echoSortMode);
+//  fix only new in virtual echos
+//    const rows = sortMsgItems(currentMsgs.map((m, idx) => ({ m, idx })).filter(({ m }) => !onlyUnread || isEchoMsgUnread(m, lr, fSet)), echoSortMode);
+    const rows = sortMsgItems(currentMsgs.map((m, idx) => ({ m, idx })).filter(({ m }) => !onlyUnread || checkUnread(m)), echoSortMode);
+// end fix only new in virtual echos
     list.innerHTML = rows.length ? rows.map(({ m, idx }) => fmtMsg(m, idx, false)).join('') : '<div style="padding:12px;color:var(--muted);">Нет непрочитанных сообщений.</div>';
     return;
   }
@@ -1440,7 +1470,10 @@ function renderAreaMsgs() {
     const validIds = items.filter(it => !it.m.is_pending).map(it => Number(it.m.id));
     const allChecked = validIds.length > 0 && validIds.every(id => selectedEchoIds.has(id));
     const grpCb = (echoSelectMode && validIds.length > 0) ? '<input type="checkbox" ' + (allChecked ? 'checked' : '') + ' onclick="toggleEchoGroupSelect([' + validIds.join(',') + '], this.checked, event)" style="width:18px;height:18px;margin:0 8px 0 0;flex-shrink:0;" />' : '';
-    const inner = onlyUnread ? items.filter(it => isEchoMsgUnread(it.m, lr, fSet)) : items;
+// fix only new in virtual echos
+//    const inner = onlyUnread ? items.filter(it => isEchoMsgUnread(it.m, lr, fSet)) : items;
+    const inner = onlyUnread ? items.filter(it => checkUnread(it.m)) : items;
+// end fix only new in virtual echos
     const isSentVirt = Boolean(currentArea && currentArea.id === 'sent');
     const nmInGrp = isSentVirt ? items.filter(it => it.m.mode === 'netmail' || String(it.m.area_name || '').toUpperCase() === 'NETMAIL' || Number(it.m.echoarea_id || 0) === 0 || Boolean(it.m.to_address)).length : 0;
     const grpSubjStyle = nmInGrp > 0 ? ' style="color:#ff8fab;"' : '';
@@ -2573,6 +2606,9 @@ function selectFromName(val) {
 }
 
 function openComposer(mode, replyObj) {
+// сбрасываем возврат если пишется новое письмо (не ответ)
+if (!replyObj) window._gwReturnVirtArea = null;
+//
   if (mode === 'echo' && !replyObj && (!currentArea || currentArea.is_virtual || currentArea.is_drafts || !Number.isFinite(Number(currentArea.id)))) {
     currentArea = null;
     mode = 'netmail';
@@ -2738,6 +2774,9 @@ function repeatNetmailCurrent() {
 async function replyCurrent() {
   const m = currentMsgs.at(currentMsgIdx);
   if (!m) return;
+// запоминаем виртуальную папку до перехода в редактор
+window._gwReturnVirtArea = (currentArea && currentArea.is_virtual) ? Object.assign({}, currentArea) : null;
+//
   let targetArea = currentArea;
   if (targetArea && targetArea.is_virtual) {
     if (m._src === 'netmail' || m.mode === 'netmail') {
@@ -2780,7 +2819,29 @@ async function cancelCompose() {
   activeDraftId = null;
   if (hadContent) showToast('Сохранено в черновики');
 
-  if (currentArea && currentArea.is_drafts) {
+//  if (currentArea && currentArea.is_drafts) {
+//    await openDraftsArea();
+//  } else if (currentMsgIdx >= 0 && currentMsgs && currentMsgs[currentMsgIdx]) {
+//    await openMessage(currentMsgIdx, currentArea ? 'echo' : 'netmail');
+//  } else if (currentArea && currentArea.id) {
+//    await openArea(currentArea.id);
+//  } else if (composeMode === 'netmail') {
+//    await switchTab('netmail');
+//  } else {
+//    await switchTab('areas');
+//  }
+//}
+
+// возвращаемся в виртуальную папку "МНЕ" после закрытия редактора / нажатия "отмена"
+  const retVirt = window._gwReturnVirtArea;
+  window._gwReturnVirtArea = null;
+  if (retVirt && retVirt.id === 'crosspost') {
+    await openCrosspostArea(retVirt.cp_id);
+  } else if (retVirt && retVirt.id === 'sent') {
+    await openSentArea();
+  } else if (retVirt && retVirt.id === 'starred') {
+    await openStarredArea();
+  } else if (currentArea && currentArea.is_drafts) {
     await openDraftsArea();
   } else if (currentMsgIdx >= 0 && currentMsgs && currentMsgs[currentMsgIdx]) {
     await openMessage(currentMsgIdx, currentArea ? 'echo' : 'netmail');
@@ -2792,6 +2853,7 @@ async function cancelCompose() {
     await switchTab('areas');
   }
 }
+//
 
 async function submitMessage() {
   const payload = {
@@ -2862,8 +2924,32 @@ async function submitMessage() {
       setTimeout(checkPendingTossingStatus, 3500);
       setTimeout(checkPendingTossingStatus, 7000);
       saveSentMessageLocal({ mode: 'echo', area_id: payload.area_id, area_name: payload.area_name, from_name: payload.from_name || (currentUser ? currentUser.ftn_name : ''), to_name: payload.to_name, to_address: '', from_ftn_addr: currentUser ? (currentUser.post_ftn_address || currentUser.ftn_address) : '', subject: payload.subject, message: payload.text, msgid: r.msgid || '' });
+//      await idbDeleteDraft(activeDraftId); activeDraftId = null;
+//      openArea(payload.area_id);
+//    } else {
+//      const nmRes = await api('/api/netmail', { method: 'POST', body: JSON.stringify(payload) });
+//      saveSentMessageLocal({
+//        mode: 'netmail', area_id: 0, area_name: 'NETMAIL',
+//        from_name: payload.from_name || (currentUser ? currentUser.ftn_name : ''),
+//        to_name: payload.to_name, to_address: payload.to_address,
+//        from_ftn_addr: currentUser ? (currentUser.post_ftn_address || currentUser.ftn_address) : '',
+//        subject: payload.subject, message: payload.text,
+//        msgid: (nmRes && nmRes.msgid) || ''
+//      });
+//      setTimeout(() => { if (typeof loadNetmail === 'function' && appIsOnline) loadNetmail().then(() => renderAreas()).catch(() => {}); }, 1500);
+//      setTimeout(() => { if (typeof loadNetmail === 'function' && appIsOnline) loadNetmail().then(() => renderAreas()).catch(() => {}); }, 3500);
+//      await idbDeleteDraft(activeDraftId); activeDraftId = null;
+//      switchTab('netmail');
+//    }
+
+// возвращаемся в вирт.эху "МНЕ" после отправки ответа
       await idbDeleteDraft(activeDraftId); activeDraftId = null;
-      openArea(payload.area_id);
+      const retVirt = window._gwReturnVirtArea;
+      window._gwReturnVirtArea = null;
+      if (retVirt && retVirt.id === 'crosspost') openCrosspostArea(retVirt.cp_id);
+      else if (retVirt && retVirt.id === 'sent') openSentArea();
+      else if (retVirt && retVirt.id === 'starred') openStarredArea();
+      else openArea(payload.area_id);
     } else {
       const nmRes = await api('/api/netmail', { method: 'POST', body: JSON.stringify(payload) });
       saveSentMessageLocal({
@@ -2877,8 +2963,14 @@ async function submitMessage() {
       setTimeout(() => { if (typeof loadNetmail === 'function' && appIsOnline) loadNetmail().then(() => renderAreas()).catch(() => {}); }, 1500);
       setTimeout(() => { if (typeof loadNetmail === 'function' && appIsOnline) loadNetmail().then(() => renderAreas()).catch(() => {}); }, 3500);
       await idbDeleteDraft(activeDraftId); activeDraftId = null;
-      switchTab('netmail');
+      const retVirtNm = window._gwReturnVirtArea;
+      window._gwReturnVirtArea = null;
+      if (retVirtNm && retVirtNm.id === 'crosspost') openCrosspostArea(retVirtNm.cp_id);
+      else if (retVirtNm && retVirtNm.id === 'starred') openStarredArea();
+      else switchTab('netmail');
     }
+//
+
   } catch (e) {
     if (appIsOnline) return showToast(e.message, true);
     await idbAddOutbox(payload);
@@ -4177,5 +4269,57 @@ window.addEventListener("resize", fitSettingsMenuViewport);
       ab.style.top = "auto";
       ab.style.zIndex = "300";
     }
+  };
+})();
+
+// Перенос кнопок "Очередь", "Фильтры", "Избранное" в подменю "Раскладка" при открытии меню
+document.addEventListener("click", e => {
+  if (!e.target || !e.target.closest || !e.target.closest("#btnSettings")) return;
+  setTimeout(() => {
+    const lSub = document.getElementById("layoutSubmenu");
+    if (!lSub) return;
+    ["btnMenuOutboxFolder", "btnMenuFilters", "btnMenuStarredFolder"].forEach((id, idx) => {
+      const b = document.getElementById(id);
+      if (b && b.parentElement !== lSub) {
+        b.style.cssText = "text-align:left;width:100%;margin:0;" + (idx === 0 ? "border-top:1px solid var(--border);padding-top:5px;" : "");
+        const prevClick = b.onclick;
+        b.onclick = ev => {
+          if (ev) ev.stopPropagation();
+          if (typeof prevClick === "function") prevClick.call(b, ev);
+        };
+        lSub.appendChild(b);
+      }
+    });
+  }, 0);
+}, true);
+
+// Подтверждение при нажатии "Прочитать все" в любом разделе приложения
+(function hookConfirmMarkAllReadEverywhere() {
+  const origMarkSection = window.markCurrentSectionRead;
+  if (typeof origMarkSection !== "function") return;
+
+  window.markCurrentSectionRead = async function() {
+    const ok = await new Promise(res => {
+      document.getElementById("gwMarkAllModal")?.remove();
+      const ov = Object.assign(document.createElement("div"), {
+        id: "gwMarkAllModal",
+        style: "position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;padding:16px;"
+      });
+      ov.innerHTML =
+        '<div style="background:#242836;border:1px solid #4c5675;border-radius:8px;padding:18px 16px;max-width:320px;width:100%;text-align:center;">' +
+          '<div style="color:#fff;font-weight:bold;margin-bottom:16px;">Все сообщения будут помечены прочитанными</div>' +
+          '<div style="display:flex;gap:12px;">' +
+            '<button type="button" id="gwMaYes" style="flex:1;padding:10px 0;background:#2364aa !important;border-color:#5ce1e6 !important;color:#fff !important;font-weight:bold;">Да</button>' +
+            '<button type="button" id="gwMaNo" style="flex:1;padding:10px 0;background:#2f3547 !important;border-color:#596487 !important;color:#fff !important;">Нет</button>' +
+          '</div>' +
+        '</div>';
+      ov.onclick = e => { if (e.target === ov) { ov.remove(); res(false); } };
+      document.body.appendChild(ov);
+      ov.querySelector("#gwMaYes").onclick = () => { ov.remove(); res(true); };
+      ov.querySelector("#gwMaNo").onclick = () => { ov.remove(); res(false); };
+    });
+
+    if (!ok) return;
+    return origMarkSection.apply(this, arguments);
   };
 })();

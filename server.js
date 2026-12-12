@@ -731,25 +731,43 @@ app.post('/api/me/profile', authMiddleware, async (req, res) => {
   try {
     const ftnName = String(req.body.ftn_name || req.user.ftn_name).trim().slice(0, 35);
     const origin = String(req.body.origin || req.user.origin).trim().slice(0, 120);
-    let modAreas = (!req.user.is_demo && Array.isArray(req.body.mod_areas))
-      ? [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))]
-      : [];
-
+//
+//    let modAreas = (!req.user.is_demo && Array.isArray(req.body.mod_areas))
+//      ? [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))]
+//      : [];
     // Фильтруем только по эхам, которые [RW] для этого пользователя в GoldWeb (подписка или адрес узла)
-    if (modAreas.length) {
-      const postAddr = getPostAddr(req.user);
-      const rwQ = await pool.query(
-        "SELECT UPPER(a.name) AS name FROM echoarea a " +
-        "WHERE $1 = $2 OR EXISTS(" +
-          "SELECT 1 FROM subscription s JOIN links l ON l.id = s.link_id " +
-          "WHERE s.echoarea_id = a.id AND l.ftn_address = $1" +
-        ")",
-        [postAddr, NODE_ADDR]
-      );
-      const rwSet = new Set(rwQ.rows.map(r => r.name));
-      modAreas = modAreas.filter(x => rwSet.has(x));
+//    if (modAreas.length) {
+//      const postAddr = getPostAddr(req.user);
+//      const rwQ = await pool.query(
+//        "SELECT UPPER(a.name) AS name FROM echoarea a " +
+//        "WHERE $1 = $2 OR EXISTS(" +
+//          "SELECT 1 FROM subscription s JOIN links l ON l.id = s.link_id " +
+//          "WHERE s.echoarea_id = a.id AND l.ftn_address = $1" +
+//        ")",
+//        [postAddr, NODE_ADDR]
+//      );
+//      const rwSet = new Set(rwQ.rows.map(r => r.name));
+//      modAreas = modAreas.filter(x => rwSet.has(x));
+//    }
+//
+    let modAreas = Array.isArray(req.user.mod_areas) ? req.user.mod_areas : [];
+    if (!req.user.is_demo && Array.isArray(req.body.mod_areas)) {
+      modAreas = [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))];
+      if (modAreas.length) {
+        const postAddr = getPostAddr(req.user);
+        const rwQ = await pool.query(
+          "SELECT UPPER(a.name) AS name FROM echoarea a " +
+          "WHERE $1 = $2 OR EXISTS(" +
+            "SELECT 1 FROM subscription s JOIN links l ON l.id = s.link_id " +
+            "WHERE s.echoarea_id = a.id AND l.ftn_address = $1" +
+          ")",
+          [postAddr, NODE_ADDR]
+        );
+        const rwSet = new Set(rwQ.rows.map(r => r.name));
+        modAreas = modAreas.filter(x => rwSet.has(x));
+      }
     }
-
+//
     const prevSettings = (req.user.settings_json && typeof req.user.settings_json === 'object') ? req.user.settings_json : {};
     const nextSettings = (req.body.settings_json && typeof req.body.settings_json === 'object')
       ? Object.assign({}, prevSettings, req.body.settings_json)

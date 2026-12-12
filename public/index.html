@@ -3,6 +3,16 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+<script>
+  try {
+    var u = new URL(window.location.href);
+    if (u.searchParams.has('_cb') || u.searchParams.has('cb')) {
+      u.searchParams.delete('_cb');
+      u.searchParams.delete('cb');
+      window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+    }
+  } catch (e) {}
+</script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
   <title>GoldWeb — Fidonet Editor</title>
