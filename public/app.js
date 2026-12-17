@@ -1,4 +1,4 @@
-// Copyright (c) 2023-2026 2:50/700
+// Copyright (c) 2023-2026 Oleg Nazaroff 2:50/700
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 const CP866_TBL = 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмноп░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀рстуфхцчшщъыьэюяЁёЄєЇїЎў°∙·√№¤■\u00a0';
@@ -381,7 +381,11 @@ async function mergePending(areaId, list) {
   }
   return list.concat(keep);
 }
-let echoThreadMode = true, expandedEchoThreads = new Set(), echoSelectMode = false, selectedEchoIds = new Set();
+// Цепочки (треды) по-умолчанию включены
+//let echoThreadMode = true, expandedEchoThreads = new Set(), echoSelectMode = false, selectedEchoIds = new Set();
+// А так - выключены
+let echoThreadMode = localStorage.getItem('gw_thread_mode') === '1', expandedEchoThreads = new Set(), echoSelectMode = false, selectedEchoIds = new Set();
+//
 
 let echoSortMode = localStorage.getItem('gw_echo_sort') || 'date';
 let nmSortMode = localStorage.getItem('gw_nm_sort') || 'date';
@@ -421,19 +425,6 @@ function normMsgTs(m) {
   let d = Number(m && m.date ? m.date : 0);
   if (d > 0 && d < 1e12) d *= 1000;
   return d;
-}
-
-function getEchoForcedUnreadSet(areaId) {
-  try { return new Set(JSON.parse(localStorage.getItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId) || '[]').map(Number)); } catch (e) { return new Set(); }
-}
-function saveEchoForcedUnreadSet(areaId, setObj, skipSync) {
-  const arr = [...setObj].map(Number).filter(n => n > 0).slice(-500);
-  localStorage.setItem('gw_unread_echo_' + (currentUser ? currentUser.id : 0) + '_' + areaId, JSON.stringify(arr));
-  const aObj = (areas || []).find(a => Number(a.id) === Number(areaId));
-  const lr = aObj ? Number(aObj.last_read_id || 0) : (currentArea && Number(currentArea.id) === Number(areaId) ? Number(currentArea.last_read_id || 0) : 0);
-  if (!skipSync && appIsOnline && token && Number(areaId) > 0) {
-    api('/api/areas/' + areaId + '/read', { method: 'POST', body: JSON.stringify({ last_id: lr, unread_ids: arr }) }).catch(() => {});
-  }
 }
 
 function getOwnMessageKind(m) {
@@ -510,13 +501,6 @@ function isVirtualMsgUnread(m) {
   const rLr = rA ? Number(rA.last_read_id || 0) : 0;
   const rFSet = rA ? getEchoForcedUnreadSet(rA.id) : new Set();
   return isEchoMsgUnread(m, rLr, rFSet);
-}
-
-function isEchoMsgUnread(m, lr, forcedSet) {
-  if (m.is_pending) return false;
-  if (forcedSet && forcedSet.has(Number(m.id))) return true;
-  if (getOwnMessageKind(m) === 'self') return false;
-  return Number(m.id) > lr;
 }
 
 function sortMsgItems(items, mode) {
@@ -699,11 +683,13 @@ function setAppOnlineState(online) {
 }
 
 async function api(url, opts) {
+  if (typeof url === 'string' && url.includes('/read')) lastReadWriteTs = Date.now();
+
   opts = opts || {};
   opts.headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
   if (token) opts.headers['Authorization'] = 'Bearer ' + token;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 4500);
+  const timer = setTimeout(() => ctrl.abort(), 15000);
   opts.signal = ctrl.signal;
   try {
     const res = await fetch(url, opts);
@@ -756,28 +742,32 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(probeNetworkStatus, 5000);
 
+let lastReadWriteTs = 0;
 let isBgPolling = false;
 async function backgroundPoll() {
   if (isBgPolling || !token || !currentUser || !appIsOnline || document.visibilityState === "hidden") return;
   isBgPolling = true;
   try {
     const freshAreas = await api("/api/areas");
-    if (Array.isArray(freshAreas)) {
-      const prevMap = new Map((areas || []).map(a => [Number(a.id), a]));
-      let areasChanged = freshAreas.length !== (areas || []).length;
-      areas = freshAreas.map(a => {
-        const prev = prevMap.get(Number(a.id));
-//        const lr = Math.max(Number(a.last_read_id || 0), prev ? Number(prev.last_read_id || 0) : 0); // <- старые подсчеты ластридов
-const lr = Number(a.last_read_id || 0); // <- сервер теперь - источник правды!
-        if (Array.isArray(a.unread_ids)) saveEchoForcedUnreadSet(a.id, new Set(a.unread_ids), true);
-        const unread = Math.max(0, Number(a.unread_msgs || 0));
-//        if (!prev || Number(prev.unread_msgs || 0) !== unread || Number(prev.total_msgs || 0) !== Number(a.total_msgs || 0) || Number(prev.max_id || 0) !== Number(a.max_id || 0)) {
-	  if (!prev || Number(prev.total_msgs || 0) !== Number(a.total_msgs || 0) || Number(prev.max_id || 0) !== Number(a.max_id || 0)) {
-
-          areasChanged = true;
+          if (Array.isArray(freshAreas)) {
+        if (window.lastReadWriteTs && (Date.now() - window.lastReadWriteTs < 3000)) {
+          isBgPolling = false;
+          return;
         }
-        return Object.assign({}, a, { last_read_id: lr, can_write: a.can_write !== false });
-      });
+        const prevMap = new Map((areas || []).map(a => [Number(a.id), a]));
+        let areasChanged = freshAreas.length !== (areas || []).length;
+        areas = freshAreas.map(a => {
+          const prev = prevMap.get(Number(a.id));
+          const lr = Number(a.last_read_id || 0);
+          const unread = Math.max(0, Number(a.unread_msgs || 0));
+          if (!prev || Number(prev.unread_msgs || 0) !== unread || Number(prev.last_read_id || 0) !== lr || Number(prev.total_msgs || 0) !== Number(a.total_msgs || 0) || Number(prev.max_id || 0) !== Number(a.max_id || 0)) {
+            areasChanged = true;
+          }
+          return Object.assign({}, a, { last_read_id: lr, unread_msgs: unread, can_write: a.can_write !== false });
+        });
+        if (typeof window.applyServerLastReadSnapshot === 'function') {
+          window.applyServerLastReadSnapshot(freshAreas);
+        }
       syncBaseUnread(areas);
       if (areasChanged) {
         try { localStorage.setItem("gw_areas_cache_" + (currentUser ? currentUser.id : 0), JSON.stringify(areas)); } catch (e) {}
@@ -787,7 +777,6 @@ const lr = Number(a.last_read_id || 0); // <- сервер теперь - ист
       if (currentArea && !currentArea.is_virtual && !currentArea.is_drafts) {
         const upCur = areas.find(a => Number(a.id) === Number(currentArea.id));
         if (upCur) {
-//          currentArea.last_read_id = Math.max(Number(currentArea.last_read_id || 0), Number(upCur.last_read_id || 0)); // <- старая
           currentArea.last_read_id = Number(upCur.last_read_id || 0); // <- новая
           currentArea.unread_msgs = upCur.unread_msgs;
           currentArea.total_msgs = upCur.total_msgs;
@@ -796,7 +785,7 @@ const lr = Number(a.last_read_id || 0); // <- сервер теперь - ист
       }
       if (areasChanged) {
         if (!document.getElementById("areasView").classList.contains("hidden")) renderAreas();
-        if (!document.getElementById("areaMsgsView").classList.contains("hidden") && currentArea && !currentArea.is_virtual && !echoSelectMode) renderAreaMsgs();
+        if (!document.getElementById("areaMsgsView").classList.contains("hidden") && currentArea && !echoSelectMode) renderAreaMsgs();
       }
     }
 
@@ -818,17 +807,6 @@ const lr = Number(a.last_read_id || 0); // <- сервер теперь - ист
           }
         }
       }
-//    } else if (currentArea && currentArea.id === "crosspost" && !document.getElementById("areaMsgsView").classList.contains("hidden") && !echoSelectMode) {
-//      const folders = getCrosspostFolders();
-//      const cfg = folders.find(f => f.id === currentArea.cp_id) || folders[0];
-//      if (cfg) {
-//        const nextCp = await getCrosspostMatchesForFolder(cfg);
-//        if (nextCp.length !== (currentMsgs || []).length) {
-//          currentMsgs = nextCp;
-//          renderAreaMsgs();
-//        }
-//      }
-//    }
 // при обновлении currentMsgs внутри backgroundPoll() (и при повторном рендере виртуальной папки) находим текущее открытое письмо по его уник.ID (msgid или id + area_name) и синхронизируем currentMsgIdx - чтобы синхрить находясь внутри виртуальной эхи "МНЕ"
     } else if (currentArea && currentArea.id === "crosspost" && !document.getElementById("areaMsgsView").classList.contains("hidden") && !echoSelectMode) {
       const folders = getCrosspostFolders();
@@ -866,11 +844,17 @@ const lr = Number(a.last_read_id || 0); // <- сервер теперь - ист
       }
     }
 // проверка nm_read через /API/me
+  const nmSyncAgo = Date.now() - Math.max(Number(window._gwLastNmSyncTs || 0), Number(window.lastReadWriteTs || 0));
+  if (nmSyncAgo > 6000) {
     const meFresh = await api("/api/me");
-    if (meFresh && meFresh.user && meFresh.user.settings_json && Array.isArray(meFresh.user.settings_json.nm_read)) {
+    if (meFresh && meFresh.user && Array.isArray(meFresh.user.nm_read_ids)) {
       const uid = currentUser ? currentUser.id : 0;
       const lsKey = "gw_read_nm_" + uid;
-      const nextJson = JSON.stringify(meFresh.user.settings_json.nm_read);
+      const holdArr = [...(window.gwForcedUnreadHold || [])]
+        .filter(k => k.startsWith("nm:"))
+        .map(k => Number(k.slice(3)));
+      const mergedIds = meFresh.user.nm_read_ids.filter(id => !holdArr.includes(Number(id)));
+      const nextJson = JSON.stringify(mergedIds);
       if (localStorage.getItem(lsKey) !== nextJson) {
         localStorage.setItem(lsKey, nextJson);
         updateNetmailBadge(netmailMsgs);
@@ -878,6 +862,7 @@ const lr = Number(a.last_read_id || 0); // <- сервер теперь - ист
         if (!document.getElementById("netmailView").classList.contains("hidden") && !nmSelectMode) renderNetmail();
       }
     }
+  }
 // конец проверки nm_read
   } catch (e) {
   } finally {
@@ -885,9 +870,6 @@ const lr = Number(a.last_read_id || 0); // <- сервер теперь - ист
   }
 }
 setInterval(backgroundPoll, 5000);
-// document.addEventListener("visibilitychange", () => {
-//  if (document.visibilityState === "visible") setTimeout(backgroundPoll, 400);
-// });
 
 async function sha256Hex(str) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
@@ -923,30 +905,61 @@ function logout(force) {
   token = ""; currentUser = null; localStorage.removeItem("gw_token"); localStorage.removeItem("gw_user"); location.reload();
 }
 
+// Новая функция входа
 async function enterApp() {
   document.getElementById('loginView').classList.add('hidden');
   document.getElementById('mainNav').style.display = 'none';
   document.getElementById('btnSyncOffline').style.display = 'inline-block';
-  const sw = document.getElementById('settingsWrap'); if (sw) sw.style.display = 'inline-block';
-  const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (' → ' + currentUser.post_ftn_address) : '';
+  const sw = document.getElementById('settingsWrap');
+  if (sw) sw.style.display = 'inline-block';
+
+  const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address)
+    ? (' → ' + currentUser.post_ftn_address)
+    : '';
   document.getElementById('userAddr').textContent = currentUser.ftn_address + postInfo;
-  if (currentUser.is_admin) document.getElementById('tabUsers').classList.remove('hidden');
-  await updateOutboxBadge(); if (!document.getElementById('areasView').classList.contains('hidden')) renderAreas();
+  const tabUsersEl = document.getElementById('tabUsers');
+  if (tabUsersEl) tabUsersEl.classList.toggle('hidden', !Boolean(currentUser && currentUser.is_admin));
+
   applyServerProfileSettings(currentUser);
+
+  // 1. Сразу открываем интерфейс из локального кэша (не ждём сеть)
+  if (!(await restoreNavState())) {
+    await switchTab('areas');
+  }
+
+  // 2. Сразу убираем окно прогресса "Обновление..." — интерфейс уже на экране
+  if (typeof window.finishReloadProgress === 'function') {
+    window.finishReloadProgress();
+  }
+
+  // 3. Все тяжёлые сетевые запросы и обновление кэшей запускаем параллельно в фоне
+  updateOutboxBadge().then(() => {
+    if (!document.getElementById('areasView').classList.contains('hidden')) renderAreas();
+  }).catch(() => {});
+
+  updateOfflineCacheBadge('all').catch(() => {});
+
   if (appIsOnline) {
-    try {
-      const meFresh = await api('/api/me');
+    api('/api/me').then(meFresh => {
       if (meFresh && meFresh.user) {
         currentUser = meFresh.user;
         localStorage.setItem('gw_user', JSON.stringify(currentUser));
         applyServerProfileSettings(currentUser);
       }
-    } catch (e) {}
+    }).catch(() => {});
+
+    fetchAndCacheSent().then(() => {
+      if (!document.getElementById('areasView').classList.contains('hidden')) renderAreas();
+    }).catch(() => {});
+
+    api('/api/netmail').then(l => {
+      netmailMsgs = l;
+      updateNetmailBadge(l);
+      if (!document.getElementById('areasView').classList.contains('hidden')) renderAreas();
+    }).catch(() => {});
   }
-  await updateOfflineCacheBadge("all");
-  if (appIsOnline) { fetchAndCacheSent().then(() => renderAreas()).catch(() => {}); api("/api/netmail").then(l => { netmailMsgs = l; updateNetmailBadge(l); renderAreas(); }).catch(() => {}); }
-  if (!(await restoreNavState())) switchTab('areas');
 }
+//
 
 function hideAllViews() {
   try { scrollToAppTop(); } catch (e) {}
@@ -1043,6 +1056,30 @@ function openHelp() {
   ).join('');
 }
 
+// Новый процессор кеша
+function showReloadProgressOverlay(titleText, pct, subText) {
+  let ov = document.getElementById('gwReloadOverlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'gwReloadOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:200000;background:rgba(8,14,31,0.94);display:flex;align-items:center;justify-content:center;padding:16px;';
+    ov.innerHTML =
+      '<div style="background:#121c38;border:1px solid var(--cyan,#5ce1e6);border-radius:8px;padding:20px 18px;max-width:340px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,0.85);text-align:center;">' +
+        '<div id="gwRelTitle" style="color:var(--gold,#f5cb5c);font-weight:bold;font-size:16px;margin-bottom:12px;"></div>' +
+        '<div style="width:100%;height:12px;background:#060b19;border:1px solid var(--border,#2c3e75);border-radius:6px;overflow:hidden;margin-bottom:8px;">' +
+          '<div id="gwRelBar" style="height:100%;width:0%;background:linear-gradient(90deg, #2364aa, #5ce1e6);transition:width 0.25s ease;"></div>' +
+        '</div>' +
+        '<div id="gwRelSub" style="color:var(--muted,#7f94cc);font-size:12px;"></div>' +
+      '</div>';
+    document.body.appendChild(ov);
+  }
+  const tEl = document.getElementById('gwRelTitle');
+  const bEl = document.getElementById('gwRelBar');
+  const sEl = document.getElementById('gwRelSub');
+  if (tEl) tEl.textContent = titleText || 'Обновление...';
+  if (bEl) bEl.style.width = Math.min(100, Math.max(0, Number(pct) || 0)) + '%';
+  if (sEl) sEl.textContent = subText || '';
+}
 
 async function reloadAppPage(hardReset) {
   if (hardReset) {
@@ -1050,6 +1087,7 @@ async function reloadAppPage(hardReset) {
       showToast("Нет сети — полное обновление в офлайне отменено", true);
       return;
     }
+    showReloadProgressOverlay('Обновление...', 10, 'Проверка связи с сервером...');
     try {
       const ctrl = new AbortController();
       const tm = setTimeout(() => ctrl.abort(), 2500);
@@ -1057,24 +1095,39 @@ async function reloadAppPage(hardReset) {
       clearTimeout(tm);
       if (!probe || probe.status <= 0) throw new Error("offline");
     } catch (e) {
+      document.getElementById('gwReloadOverlay')?.remove();
       showToast("Сервер недоступен — полное обновление отменено", true);
       return;
     }
+
     try {
+      showReloadProgressOverlay('Обновление...', 30, 'Очистка старого кеша...');
       if ('caches' in window) {
         const keys = await caches.keys();
-        await Promise.all(keys.map(k => caches.delete(k)));
+        for (let i = 0; i < keys.length; i++) {
+          await caches.delete(keys[i]);
+          const stepPct = 30 + Math.round(((i + 1) / Math.max(1, keys.length)) * 30);
+          showReloadProgressOverlay('Обновление...', stepPct, 'Удаление кеша: ' + keys[i]);
+        }
       }
+      showReloadProgressOverlay('Обновление...', 70, 'Обновление Service Worker...');
       if ('serviceWorker' in navigator) {
         const regs = await navigator.serviceWorker.getRegistrations();
         await Promise.all(regs.map(r => r.update()));
       }
     } catch (e) {}
+
+    showReloadProgressOverlay('Обновление...', 85, 'Загрузка свежих модулей...');
+    try { sessionStorage.setItem('gw_reloading_progress', '1'); } catch (e) {}
     window.location.replace(window.location.origin + window.location.pathname);
     return;
   }
+
+  showReloadProgressOverlay('Обновление...', 60, 'Перезагрузка страницы...');
+  try { sessionStorage.setItem('gw_reloading_progress', '1'); } catch (e) {}
   window.location.reload();
 }
+//
 
 // Убираем одноразовый параметр ?_cb=... из адресной строки, если он остался от старой закладки
 (function cleanCacheBusterParam() {
@@ -1113,6 +1166,9 @@ function closeLicenseModal() {
 }
 
 async function switchTab(tab) {
+if (tab === 'users' && !(currentUser && currentUser.is_admin)) {
+  tab = 'areas';
+}
   if (!document.getElementById('composeView').classList.contains('hidden')) {
     await saveCurrentDraft(true);
     document.getElementById('composeView').classList.add('hidden');
@@ -1123,7 +1179,15 @@ async function switchTab(tab) {
 if (tab !== 'areas') document.body.classList.remove('gw-desk-areas-full');
   saveNavState({ view: tab });
   if (tab === 'areas') { updateOfflineCacheBadge('all'); if (document.getElementById('tabAreas')) document.getElementById('tabAreas').classList.add('active'); document.getElementById('areasView').classList.remove('hidden'); await loadAreas(); }
-  else if (tab === 'netmail') { updateOfflineCacheBadge('netmail'); if (document.getElementById('tabNetmail')) document.getElementById('tabNetmail').classList.add('active'); document.getElementById('netmailView').classList.remove('hidden'); await loadNetmail(); setNmFilter('in'); }
+
+//
+else if (tab === 'netmail') {
+  updateOfflineCacheBadge('netmail');
+  if (document.getElementById('tabNetmail')) document.getElementById('tabNetmail').classList.add('active');
+  document.getElementById('netmailView').classList.remove('hidden');
+  loadNetmail();
+}
+//
   else if (tab === 'areafix') { updateOfflineCacheBadge('all'); document.getElementById('tabAreafix').classList.add('active'); document.getElementById('areafixView').classList.remove('hidden'); await loadAreafix(); }
   else if (tab === 'outbox') { updateOfflineCacheBadge('all'); document.getElementById('tabOutbox').classList.add('active'); document.getElementById('outboxView').classList.remove('hidden'); await renderOutbox(); }
   else if (tab === 'profile') { updateOfflineCacheBadge('all'); document.getElementById('profileView').classList.remove('hidden'); await openProfile(); }
@@ -1135,71 +1199,140 @@ if (tab !== 'areas') document.body.classList.remove('gw-desk-areas-full');
   else if (tab === 'users') { updateOfflineCacheBadge('all'); document.getElementById('tabUsers').classList.add('active'); document.getElementById('usersView').classList.remove('hidden'); await loadUsers(); }
 }
 
+// Новая функция загрузки эх
 async function loadAreas() {
   const lsKey = 'gw_areas_cache_' + (currentUser ? currentUser.id : 0);
+  let hasCached = false;
+
+  // 1. Мгновенная отрисовка из localStorage
   try {
     const lsCached = JSON.parse(localStorage.getItem(lsKey) || '[]');
-    if (lsCached.length) { areas = lsCached; renderAreas(); }
-  } catch (e) {}
-
-  try {
-    const cached = await idbGetAll("areas");
-    if (cached.length && !areas.length) { areas = cached; renderAreas(); }
-  } catch (e) {}
-
-  try {
-    const freshAreas = await api("/api/areas");
-    areas = freshAreas.map(a => { if (Array.isArray(a.unread_ids)) saveEchoForcedUnreadSet(a.id, new Set(a.unread_ids), true); return Object.assign({}, a, { can_write: a.can_write !== false }); }); syncBaseUnread(areas);
-    try { localStorage.setItem(lsKey, JSON.stringify(areas)); } catch (e) {}
-    await idbPutAll("areas", areas);
-    renderAreas();
-    setTimeout(autoCacheUnreadAreas, 1200);
-  } catch (e) {
-    if (!areas.length) {
-      document.getElementById("areasList").innerHTML = "<div style=\"padding:12px;color:var(--red);\">Ошибка загрузки эх: " + esc(e.message) + "</div>";
+    if (Array.isArray(lsCached) && lsCached.length) {
+      areas = lsCached;
+      hasCached = true;
+      renderAreas();
     }
+  } catch (e) {}
+
+  // 2. Если в localStorage пусто — берём из IndexedDB
+  if (!hasCached) {
+    try {
+      const cached = await idbGetAll('areas');
+      if (cached.length) {
+        areas = cached;
+        hasCached = true;
+        renderAreas();
+      }
+    } catch (e) {}
+  }
+
+  // 3. Запрос свежих данных с сервера: если кэш уже показан — не блокируем интерфейс
+  const fetchFresh = async () => {
+    try {
+      const freshAreas = await api('/api/areas');
+      areas = freshAreas.map(a => {
+        if (Array.isArray(a.unread_ids)) saveEchoForcedUnreadSet(a.id, new Set(a.unread_ids), true);
+        return Object.assign({}, a, { can_write: a.can_write !== false });
+      });
+      syncBaseUnread(areas);
+      try { localStorage.setItem(lsKey, JSON.stringify(areas)); } catch (e) {}
+      await idbPutAll('areas', areas);
+      if (!document.getElementById('areasView').classList.contains('hidden')) renderAreas();
+      setTimeout(autoCacheUnreadAreas, 4000);
+    } catch (e) {
+      if (!areas.length) {
+        document.getElementById('areasList').innerHTML = '<div style="padding:12px;color:var(--red);">Ошибка загрузки эх: ' + esc(e.message) + '</div>';
+      }
+    }
+  };
+
+  if (hasCached) {
+    fetchFresh(); // Запускаем в фоне без await
+  } else {
+    await fetchFresh(); // Ждём только при самом первом входе на пустом устройстве
   }
 }
+//
 
-async function renderAreas() {
-  const filter = document.getElementById('areaFilter').value.trim().toLowerCase(), onlyUnread = globalOnlyUnread, list = document.getElementById('areasList');
-  let filtered = areas.filter(a => (!filter || a.name.toLowerCase().includes(filter) || (a.description || '').toLowerCase().includes(filter)) && (!onlyUnread || (a.unread_msgs && a.unread_msgs > 0)));
-  if (globalRwFirst) filtered = filtered.slice().sort((a, b) => ((b.can_write !== false ? 1 : 0) - (a.can_write !== false ? 1 : 0)) || String(a.name).localeCompare(String(b.name)));
+function renderAreas() {
+  const filter = document.getElementById('areaFilter').value.trim().toLowerCase();
+  const onlyUnread = globalOnlyUnread;
+  const list = document.getElementById('areasList');
+  if (!list) return;
+
+  let filtered = areas.filter(a =>
+    (!filter || a.name.toLowerCase().includes(filter) || (a.description || '').toLowerCase().includes(filter)) &&
+    (!onlyUnread || (a.unread_msgs && a.unread_msgs > 0))
+  );
+  if (globalRwFirst) {
+    filtered = filtered.slice().sort((a, b) =>
+      ((b.can_write !== false ? 1 : 0) - (a.can_write !== false ? 1 : 0)) || String(a.name).localeCompare(String(b.name))
+    );
+  }
 
   const modSet = new Set(((currentUser && currentUser.mod_areas) || []).map(x => String(x).toUpperCase()));
-  const areaById = new Map((areas || []).map(a => [Number(a.id), a]));
+  const uid = currentUser ? currentUser.id : 0;
   const isVirtItemUnread = m => isVirtualMsgUnread(m);
 
   let vHtml = '';
+  const showF = localStorage.getItem('gw_show_filters') === '1';
+  const cpFoldersToRender = [];
 
   try {
-    const rs = getReadNetmailSet(), nmT = (netmailMsgs || []).length, nmU = (netmailMsgs || []).filter(m => isIncomingNetmail(m) && !rs.has(Number(m.id))).length;
+    // 1. Нетмейл
+    const rs = getReadNetmailSet();
+    const nmT = (netmailMsgs || []).length;
+    const nmU = (netmailMsgs || []).filter(m => isIncomingNetmail(m) && !rs.has(Number(m.id))).length;
     vHtml += '<div class="area-row" onclick="switchTab(\'netmail\')" style="background:rgba(92,225,230,0.09);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--gold);' + (nmU ? 'font-weight:bold;' : 'font-weight:normal;') + '">Нетмейл</div><span class="badge ' + (nmU ? '' : 'zero') + '">' + nmU + ' / ' + nmT + '</span></div>';
-    const showF = localStorage.getItem('gw_show_filters') === '1';
+
+    // 2. Кросс-постные папки ([ МНЕ ] и пользовательские фильтры) — мгновенно из кэша счётчиков
     for (const c of getCrosspostFolders()) {
       const isMe = c.id === 'cp_default' || String(c.name || '').trim().toUpperCase() === 'МНЕ';
       if (!isMe && !showF) continue;
-      const l = await getCrosspostMatchesForFolder(c), u = l.filter(isVirtItemUnread).length;
-      vHtml += '<div class="area-row" onclick="openCrosspostArea(\'' + String(c.id).replace(/'/g, "\\'") + '\')" style="background:rgba(92,225,230,0.06);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--cyan);' + (u ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ ' + esc(c.name || 'ПАПКА') + ' ]</div><span class="badge ' + (u ? '' : 'zero') + '">' + (u ? (u + ' / ') : '') + l.length + '</span></div>';
+      cpFoldersToRender.push(c);
+
+      let u = 0, total = 0;
+      try {
+        const cachedStat = JSON.parse(localStorage.getItem('gw_cp_stat_' + uid + '_' + c.id) || 'null');
+        if (cachedStat) { u = Number(cachedStat.u || 0); total = Number(cachedStat.t || 0); }
+      } catch (e) {}
+
+      const safeId = String(c.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+      vHtml += '<div class="area-row" onclick="openCrosspostArea(\'' + String(c.id).replace(/'/g, "\\'") + '\')" style="background:rgba(92,225,230,0.06);border-bottom:1px solid var(--border);">' +
+        '<div id="cpName_' + safeId + '" class="area-name" style="color:var(--cyan);' + (u ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ ' + esc(c.name || 'ПАПКА') + ' ]</div>' +
+        '<span id="cpBadge_' + safeId + '" class="badge ' + (u ? '' : 'zero') + '">' + (u ? (u + ' / ') : '') + total + '</span>' +
+      '</div>';
     }
+
+    // 3. Избранное
     if (localStorage.getItem('gw_show_starred_folder') === '1') {
       const favList = getStarredSnapshots();
       vHtml += '<div class="area-row" onclick="openStarredArea()" style="background:rgba(245,203,92,0.08);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--gold);' + (favList.length ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Избранное ★ ]</div><span class="badge ' + (favList.length ? '' : 'zero') + '">' + favList.length + '</span></div>';
     }
-    const snt = getAllSentSafe(), sU = snt.filter(isVirtItemUnread).length;
+
+    // 4. Отправленные
+    const snt = getAllSentSafe();
+    const sU = snt.filter(isVirtItemUnread).length;
     vHtml += '<div class="area-row" onclick="openSentArea()" style="background:rgba(110,222,138,0.05);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--green,#6ede8a);' + (sU ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Отправленные ]</div><span class="badge ' + (sU ? '' : 'zero') + '">' + snt.length + '</span></div>';
+
+    // 5. Черновики
     const drfs = getAllDraftsSafe();
     vHtml += '<div class="area-row" onclick="openDraftsArea()" style="background:rgba(245,203,92,0.06);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--gold);' + (drfs.length ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Черновики ]</div><span class="badge ' + (drfs.length ? '' : 'zero') + '">' + drfs.length + '</span></div>';
-    const obx = await idbGetAll('outbox');
-    if (localStorage.getItem('gw_show_outbox_folder') === '1' || obx.length > 0) {
-      vHtml += '<div class="area-row" onclick="switchTab(\'outbox\')" style="background:rgba(255,107,107,0.08);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--red,#ff6b6b);' + (obx.length ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Очередь ]</div><span class="badge ' + (obx.length ? '' : 'zero') + '">' + obx.length + '</span></div>';
+
+    // 6. Очередь (счётчик берём из бейджа в шапке, чтобы не ждать IndexedDB)
+    const obxCnt = Number(document.getElementById('outboxCount')?.textContent || '0') || 0;
+    if (localStorage.getItem('gw_show_outbox_folder') === '1' || obxCnt > 0) {
+      vHtml += '<div class="area-row" onclick="switchTab(\'outbox\')" style="background:rgba(255,107,107,0.08);border-bottom:1px solid var(--border);"><div class="area-name" style="color:var(--red,#ff6b6b);' + (obxCnt ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ Очередь ]</div><span class="badge ' + (obxCnt ? '' : 'zero') + '">' + obxCnt + '</span></div>';
     }
   } catch (e) {}
 
-  if (!filtered.length && !vHtml) { list.innerHTML = '<div style="padding:12px;color:var(--muted);">Нет эхоконференций по фильтру.</div>'; return; }
+  if (!filtered.length && !vHtml) {
+    list.innerHTML = '<div style="padding:12px;color:var(--muted);">Нет эхоконференций по фильтру.</div>';
+    return;
+  }
+
+  // Сразу вставляем готовую таблицу в DOM без ожидания IndexedDB
   list.innerHTML = vHtml + filtered.map(a => {
-    const hasUnread = Number(a.unread_msgs || 0) > 0;
-    const nameStyle = hasUnread ? 'font-weight:bold;' : 'font-weight:normal;';
     const rwTag = a.can_write !== false
       ? ' <span style="color:var(--green,#4caf50);font-size:0.8em;font-weight:normal;">[RW]</span>'
       : ' <span style="color:var(--muted);font-size:0.8em;font-weight:normal;">[RO]</span>';
@@ -1210,9 +1343,33 @@ async function renderAreas() {
     const rawDt = a.last_msg_date;
     const numDt = Number(rawDt);
     const dObj = !rawDt ? null : (Number.isFinite(numDt) && numDt > 0 ? new Date(numDt < 1e12 ? numDt * 1000 : numDt) : new Date(rawDt));
-    const ldt = (dObj && !isNaN(dObj.getTime())) ? dObj.toLocaleString('ru-RU', { day:'2-digit', month:'2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit' }).replace(',', '') : '—';
+    const ldt = (dObj && !isNaN(dObj.getTime())) ? dObj.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '—';
     return '<div class="area-row" onclick="openArea(' + a.id + ')"><div style="flex:1;min-width:0;"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div class="area-name" style="' + (effUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;') + '">' + esc(a.name) + rwTag + modTag + getDeltaTag(a) + '</div><span class="badge ' + (effUnread > 0 ? '' : 'zero') + '">' + effUnread + ' / ' + (a.total_msgs || 0) + '</span></div><div class="area-desc">' + esc(a.description || '') + '</div><div class="area-desc" style="text-align:right;margin-top:2px;">Последнее: ' + ldt + '</div></div></div>';
   }).join('');
+
+  // Фоновый пересчёт счётчиков для [ МНЕ ] и пользовательских папок через 100 мс после отрисовки
+  if (cpFoldersToRender.length) {
+    setTimeout(async () => {
+      for (const c of cpFoldersToRender) {
+        try {
+          const l = await getCrosspostMatchesForFolder(c);
+          const u = l.filter(isVirtItemUnread).length;
+          try { localStorage.setItem('gw_cp_stat_' + uid + '_' + c.id, JSON.stringify({ u, t: l.length })); } catch (e) {}
+
+          const safeId = String(c.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+          const badgeEl = document.getElementById('cpBadge_' + safeId);
+          const nameEl = document.getElementById('cpName_' + safeId);
+          if (badgeEl) {
+            badgeEl.textContent = (u ? (u + ' / ') : '') + l.length;
+            badgeEl.className = 'badge ' + (u ? '' : 'zero');
+          }
+          if (nameEl) {
+            nameEl.style.fontWeight = u ? 'bold' : 'normal';
+          }
+        } catch (e) {}
+      }
+    }, 100);
+  }
 }
 
 let pendingTossTimer = null;
@@ -1287,6 +1444,7 @@ async function openArea(areaId) {
   document.querySelectorAll("#areaMsgsView button").forEach(b => { if (b.textContent.includes("Обновить")) b.classList.toggle("hidden", Boolean(currentArea && (currentArea.is_virtual || currentArea.is_drafts))); });
   document.getElementById("currentAreaTitle").innerHTML = esc(currentArea.name) + getDeltaTag(currentArea);
   currentMsgs = [];
+  currentArea._loading = true;
   renderAreaMsgs();
 
   try {
@@ -1301,6 +1459,7 @@ async function openArea(areaId) {
     }
     const cachedMsgs = await idbGetByArea(numId);
     currentMsgs = await mergePending(numId, cachedMsgs);
+    if (currentMsgs.length) currentArea._loading = false;
     renderAreaMsgs();
 // вставка функции автооткрытия
     autoOpenLastReadInSplit();
@@ -1308,53 +1467,26 @@ async function openArea(areaId) {
   } catch (e) {}
 
   try {
+
     const fresh = await api("/api/areas/" + numId + "/messages?limit=150");
       await idbPutAll("messages", fresh);
       if (currentArea && Number(currentArea.id) === numId) {
+        currentArea._loading = false;
         currentMsgs = await mergePending(numId, fresh);
         renderAreaMsgs();
-// вставка функции автооткрытия
         autoOpenLastReadInSplit();
         updateOfflineCacheBadge('echo', numId);
       }
   } catch (e) {
+    if (currentArea && Number(currentArea.id) === numId) currentArea._loading = false;
     if (!currentMsgs.length) {
       document.getElementById('msgsList').innerHTML = '<div style="padding:12px;color:var(--red);">Ошибка: ' + esc(e.message || String(e)) + '</div>';
     }
   }
 }
-
-// Автооткрытие последнего прочитанного (или первого) сообщения в режимах split-v / split-h (версия 1)
-//function autoOpenLastReadInSplit() {
-//  const isSplit = document.body.classList.contains('split-v') || document.body.classList.contains('split-h');
-//  if (!isSplit || !currentArea || currentArea.is_drafts || !Array.isArray(currentMsgs) || !currentMsgs.length) return;
-//
-//  const lr = Number(currentArea.last_read_id || 0);
-//  let targetIdx = -1;
-//
-  // Ищем последнее прочитанное сообщение по last_read_id
-//  if (lr > 0) {
-//    targetIdx = currentMsgs.findIndex(m => Number(m.id) === lr);
-//    if (targetIdx < 0) {
-//      for (let i = currentMsgs.length - 1; i >= 0; i--) {
-//        if (Number(currentMsgs[i].id || 0) <= lr) { targetIdx = i; break; }
-//      }
-//    }
-//  }
-  // Если эха ещё не читалась — берём первое сообщение в текущем отсортированном списк
-//  if (targetIdx < 0) {
-//    const firstRow = document.querySelector('#msgsList .msg-row[onclick*="openMessage"]');
-//    const match = (firstRow?.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)/);
-//    targetIdx = match ? Number(match[1]) : 0;
-//  }
-
-//  if (targetIdx >= 0 && targetIdx < currentMsgs.length) {
-//    openMessage(targetIdx, 'echo');
-//  }
-//}
-
 // Автооткрытие последнего прочитанного (или первого) сообщения в режимах split-v / split-h (версия 2, работает и с нетмейлом и с виртуальными эхами)
 function autoOpenLastReadInSplit(forceSource) {
+//  if (window.innerWidth <= 900) return;
   const isSplit = document.body.classList.contains('split-v') || document.body.classList.contains('split-h');
   if (!isSplit) return;
 
@@ -1410,7 +1542,12 @@ function autoOpenLastReadInSplit(forceSource) {
 function renderAreaMsgs() {
   document.querySelectorAll("#areaMsgsView button").forEach(b => { if (/цепочк/i.test(b.textContent)) b.style.display = "none"; });
   const list = document.getElementById('msgsList');
-  if (!currentMsgs.length) { list.innerHTML = '<div style="padding:12px;color:var(--muted);">В этой эхе пока нет сообщений.</div>'; return; }
+if (!currentMsgs.length) {
+  list.innerHTML = currentArea && currentArea._loading
+    ? '<div style="padding:12px;color:var(--muted);">Загрузка сообщений...</div>'
+    : '<div style="padding:12px;color:var(--muted);">В этой эхе пока нет сообщений.</div>';
+  return;
+}
   const lr = Number(currentArea.last_read_id || 0);
   const fSet = getEchoForcedUnreadSet(currentArea.id);
   const onlyUnread = globalOnlyUnread;
@@ -1560,44 +1697,29 @@ async function openMessage(idx, source) {
     (m.seen_by ? '<div class="line-kludge ' + (showKludges ? '' : 'hidden') + '">SEEN-BY: ' + esc(m.seen_by) + '</div>' : '') +
     (m.path ? '<div class="line-kludge ' + (showKludges ? '' : 'hidden') + '">@PATH: ' + esc(m.path) + '</div>' : '') +
     '</div>';
-  if (!currentArea && m.id) markNetmailRead(m.id);
-  if (currentArea && currentArea.is_virtual && m.id && !m.is_pending) {
-    if (m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL') {
-      markNetmailRead(m.id);
+
+  if (m && !m.is_pending && window.FidoCatLastRead) {
+    if (window.FidoCatLastRead.isNetmailItem(m)) {
+      if (m.id) {
+        markNetmailRead(m.id);
+        if (typeof renderNetmail === 'function') renderNetmail();
+        if (typeof renderAreas === 'function') renderAreas();
+        if (typeof updateMobileBottomNav === 'function') updateMobileBottomNav();
+      }
     } else {
-      markCpMsgRead(m);
-      const realArea = areas.find(a =>
-        (m.echoarea_id && Number(a.id) === Number(m.echoarea_id)) ||
-        (m.area_name && String(a.name).toUpperCase() === String(m.area_name).toUpperCase())
-      );
-      if (realArea) {
-        const fSet = getEchoForcedUnreadSet(realArea.id);
-        if (fSet.has(Number(m.id))) {
-          fSet.delete(Number(m.id));
-          saveEchoForcedUnreadSet(realArea.id, fSet);
-        }
+
+      const isVirt = currentArea && currentArea.is_virtual;
+      let targetArea = currentArea;
+      if (isVirt && Array.isArray(areas)) {
+        const aName = String(m.area_name || '').toUpperCase();
+        targetArea = areas.find(a => (m.echoarea_id && Number(a.id) === Number(m.echoarea_id)) || String(a.name).toUpperCase() === aName) || null;
       }
-    }
-  } else if (currentArea && !currentArea.is_virtual && !m.is_pending) {
-    const fSet = getEchoForcedUnreadSet(currentArea.id);
-    if (fSet.has(Number(m.id))) {
-      fSet.delete(Number(m.id));
-      saveEchoForcedUnreadSet(currentArea.id, fSet);
-    }
-    const prevLr = Number(currentArea.last_read_id || 0);
-    if (Number(m.id) > prevLr) {
-      for (const other of (currentMsgs || [])) {
-        const oid = Number(other.id);
-        if (!other.is_pending && oid > prevLr && oid < Number(m.id) && !isOwnFtnMessage(other)) fSet.add(oid);
+      if (targetArea && targetArea.id && m.id) {
+        await window.FidoCatLastRead.advanceAreaReadState(targetArea.id, m.id, !isVirt ? currentMsgs : null);
+        if (typeof renderAreaMsgs === 'function') renderAreaMsgs();
+        if (typeof renderAreas === 'function') renderAreas();
+        if (typeof updateMobileBottomNav === 'function') updateMobileBottomNav();
       }
-      saveEchoForcedUnreadSet(currentArea.id, fSet);
-      currentArea.last_read_id = Number(m.id);
-      const aObj = areas.find(a => Number(a.id) === Number(currentArea.id));
-      if (aObj) {
-        aObj.last_read_id = currentArea.last_read_id;
-        aObj.unread_msgs = (currentMsgs || []).filter(x => isEchoMsgUnread(x, currentArea.last_read_id, fSet)).length;
-      }
-      if (appIsOnline) api('/api/areas/' + currentArea.id + '/read', { method: 'POST', body: JSON.stringify({ last_id: m.id, unread_ids: [...fSet] }) }).catch(() => {});
     }
   }
 }
@@ -1693,7 +1815,7 @@ function getMsgTemplate() {
     replyGreet: 'Привет, <fwho>!\n<fdata> в <fecho> вы писали:',
     newGreet: 'Привет, All!',
     sign: '',
-    tearline: 'GoldWeb/jNode'
+    tearline: 'FidoCat 2.0/jNode'
   };
   try {
     const saved = JSON.parse(localStorage.getItem('gw_msg_tpl_' + (currentUser ? currentUser.id : 0)) || 'null');
@@ -2101,15 +2223,55 @@ async function openCrosspostArea(folderId) {
   const folders = getCrosspostFolders();
   const cfg = folders.find(f => f.id === folderId) || folders[0];
   if (!cfg) return;
+
+  const uid = currentUser ? currentUser.id : 0;
+  const cacheKey = 'gw_cp_items_' + uid + '_' + cfg.id;
   const title = '[ ' + (cfg.name || 'МНЕ') + ' ]';
+
   currentArea = { id: 'crosspost', cp_id: cfg.id, name: title, last_read_id: 0, is_virtual: true };
-  expandedEchoThreads.clear(); echoSelectMode = false; selectedEchoIds.clear();
+  expandedEchoThreads.clear();
+  echoSelectMode = false;
+  selectedEchoIds.clear();
   try { updateEchoActionBtn(); } catch (e) {}
-  hideAllViews(); document.getElementById('areaMsgsView').classList.remove('hidden');
+
+  hideAllViews();
+  document.getElementById('areaMsgsView').classList.remove('hidden');
   document.getElementById('currentAreaTitle').textContent = title;
-  currentMsgs = await getCrosspostMatchesForFolder(cfg);
-  renderAreaMsgs();
-  autoOpenLastReadInSplit('echo');
+
+  // 1. Мгновенно достаём и рисуем сохранённый список из localStorage
+  let hasCached = false;
+  try {
+    const cached = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+    if (Array.isArray(cached) && cached.length) {
+      currentMsgs = cached;
+      hasCached = true;
+      renderAreaMsgs();
+      autoOpenLastReadInSplit('echo');
+    }
+  } catch (e) {}
+
+  if (!hasCached) {
+    document.getElementById('msgsList').innerHTML = '<div style="padding:12px;color:var(--muted);">Поиск сообщений...</div>';
+  }
+
+  // 2. Через 40 мс (после отрисовки UI) пересчитываем свежие совпадения по IndexedDB в фоне
+  setTimeout(async () => {
+    try {
+      const freshMatches = await getCrosspostMatchesForFolder(cfg);
+      try { localStorage.setItem(cacheKey, JSON.stringify(freshMatches.slice(0, 250))); } catch (e) {}
+
+      // Если пользователь всё ещё в этой же папке — обновляем список и счётчик
+      if (currentArea && currentArea.id === 'crosspost' && currentArea.cp_id === cfg.id) {
+        const prevSig = (currentMsgs || []).map(m => String(m.area_name || '') + ':' + String(m.id)).join(',');
+        const nextSig = freshMatches.map(m => String(m.area_name || '') + ':' + String(m.id)).join(',');
+        if (!hasCached || prevSig !== nextSig) {
+          currentMsgs = freshMatches;
+          renderAreaMsgs();
+          if (!hasCached) autoOpenLastReadInSplit('echo');
+        }
+      }
+    } catch (e) {}
+  }, 40);
 }
 
 async function openDraftsArea() {
@@ -2278,67 +2440,6 @@ function openEditQuote(idx, e) {
   setTimeout(() => { const qta = document.getElementById('qQuoteTa_' + idx); if (qta) qta.focus(); }, 20);
 }
 
-// Удаление блоков квот
-//function removeQuoteBlock(idx) {
-//  commitActiveBlockReply(false);
-//  pushQuoteHistory();
-//  replyQuoteBlocks.splice(idx, 1);
-//  renderQuoteBlocks();
-//}
-//
-//function renderQuoteBlocks() {
-//  const box = document.getElementById('quoteBlocksBox');
-//  if (!box) return;
-//  if (!replyQuoteBlocks.length) { box.classList.add('hidden'); box.innerHTML = ''; return; }
-//  box.classList.remove('hidden');
-//  box.innerHTML = replyQuoteBlocks.map((b, i) => {
-//    const cls = b.type === 'origin' ? 'q-block q-block-origin' : ('q-block ' + getQuoteDepthClass(b.text));
-//    const isEdR = (activeReplyBlockIdx === i), isEdQ = (activeEditQuoteIdx === i), saved = b.reply || '';
-//    const mainHtml = isEdQ
-//      ? '<div class="q-quote-editor" id="qQuoteEd_' + i + '" onclick="event.stopPropagation()"><div class="q-reply-bar"><button type="button" onclick="commitActiveBlockReply(true)" style="padding:2px 8px;font-size:12px !important;">←<span class="hide-mob"> Готово</span></button><span style="color:#ff9aa8;">Правка цитаты</span></div><textarea id="qQuoteTa_' + i + '" class="q-quote-ta" rows="3">' + esc(b.text) + '</textarea></div>'//
-//      : '<div class="' + cls + '" data-qidx="' + i + '" onclick="openBlockReply(' + i + ', event)" ondblclick="openEditQuote(' + i + ', event)"><div style="flex:1;min-width:0;">' + esc(b.text) + '</div><div class="q-block-actions"><button type="button" class="q-block-del" onclick="event.stopPropagation();removeQuoteBlock(' + i + ')" title="Удалить">✕</button></div></div>';
-//    let sub = '';
-//    if (isEdR) sub = '<div class="q-reply-editor" id="qReplyEd_' + i + '" onclick="event.stopPropagation()"><div class="q-reply-bar"><button type="button" onclick="commitActiveBlockReply(true)" style="padding:2px 8px;font-size:12px !important;">←<span class="hide-mob"> Готово</span></button><span class="hide-mob">Ctrl+Enter или Esc</span></div><textarea id="qReplyTa_' + i + '" class="q-reply-ta" rows="3">' + (saved ? esc(saved) : '...') + '</textarea></div>';
-//    else if (saved) sub = '<div class="q-reply-saved" onclick="openBlockReply(' + i + ', event)">' + esc(saved) + '</div>';
-//    return '<div class="q-item-wrap">' + mainHtml + sub + '</div>';
-//  }).join('');
-//
-//  box.querySelectorAll('.q-block').forEach(el => {
-//    let sx = 0, sy = 0;
-//    el.addEventListener('touchstart', e => { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
-//    el.addEventListener('touchmove', e => {
-//      if (!sx || e.touches.length !== 1) return;
-//      const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
-//      if (dx < -15 && Math.abs(dx) > Math.abs(dy)) { el.style.transform = 'translateX(' + Math.max(dx, -140) + 'px)'; el.style.opacity = String(Math.max(0.25, 1 + dx / 180)); }
-//    }, { passive: true });
-//    el.addEventListener('touchend', e => {
-//      if (!sx || e.changedTouches.length !== 1) return;
-//      const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = 0; sy = 0;
-//      if (dx < -60 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-//        const idx = parseInt(el.getAttribute('data-qidx'), 10);
-//        el.style.transform = 'translateX(-100%)'; el.style.opacity = '0';
-//        setTimeout(() => removeQuoteBlock(idx), 160);
-//      } else { el.style.transform = ''; el.style.opacity = '1'; }
-//    }, { passive: true });
-//  });
-//
-//  const bindEditor = (taId, edId) => {
-//    const ta = document.getElementById(taId), ed = document.getElementById(edId);
-//    if (ta) { setupDotsPlaceholder(ta); ta.addEventListener('keydown', e => { if (e.key === 'Escape' || (e.ctrlKey && e.key === 'Enter')) { e.preventDefault(); commitActiveBlockReply(true); } }); }
-//    if (ed) {
-//      let esx = 0, esy = 0;
-//      ed.addEventListener('touchstart', e => { if (e.touches.length === 1) { esx = e.touches[0].clientX; esy = e.touches[0].clientY; } }, { passive: true });
-//      ed.addEventListener('touchend', e => {
-//        if (!esx || e.changedTouches.length !== 1) return;
-//        const dx = e.changedTouches[0].clientX - esx, dy = e.changedTouches[0].clientY - esy; esx = 0; esy = 0;
-//        if (dx < -55 && Math.abs(dx) > Math.abs(dy) * 1.2) commitActiveBlockReply(true);
-//      }, { passive: true });
-//    }
-//  };
-//  if (activeReplyBlockIdx >= 0) bindEditor('qReplyTa_' + activeReplyBlockIdx, 'qReplyEd_' + activeReplyBlockIdx);
-//  if (activeEditQuoteIdx >= 0) bindEditor('qQuoteTa_' + activeEditQuoteIdx, 'qQuoteEd_' + activeEditQuoteIdx);
-//}
-
 // Новая функция удаления квот
 function removeQuoteBlock(idx) {
   commitActiveBlockReply(false);
@@ -2352,28 +2453,6 @@ function removeQuoteBlock(idx) {
   }
   renderQuoteBlocks();
 }
-
-// Старая функция удаления квот блоками
-//function trimQuoteBlocks(idx, dir) {
-//  commitActiveBlockReply(false);
-//  pushQuoteHistory();
-//  const keepRange = (i) => (dir === 'up' ? i > idx : i < idx);
-//  const next = [];
-//  for (let i = 0; i < replyQuoteBlocks.length; i++) {
-//    const b = replyQuoteBlocks[i];
-//    if (keepRange(i)) {
-//      next.push(b);
-//    } else if (b.reply && b.reply.trim()) {
-      // Написанные ответы пользователя не удаляем, превращаем в текстовые блоки
-//      next.push({ type: 'text', text: '', reply: b.reply.trim() });
-//    }
-//  }
-//  replyQuoteBlocks = next;
-//  renderQuoteBlocks();
-//  if (typeof showToast === 'function') {
-//    showToast(dir === 'up' ? 'Цитаты до начала удалены' : 'Цитаты до конца удалены');//
-//  }
-//}
 
 // Новая функция удаления квот блоками
 function trimQuoteBlocks(idx, dir) {
@@ -2723,7 +2802,6 @@ if (!replyObj) window._gwReturnVirtArea = null;
     const cleanFooter = footerLines.filter(l => l.trim());
 
 
-
     if (cleanFooter.length) replyQuoteBlocks.push({ type: 'origin', text: cleanFooter.map(l => addQuoteLevel(l, initials)).join('\n'), reply: '' });
     renderQuoteBlocks();
   } else {
@@ -2819,19 +2897,6 @@ async function cancelCompose() {
   activeDraftId = null;
   if (hadContent) showToast('Сохранено в черновики');
 
-//  if (currentArea && currentArea.is_drafts) {
-//    await openDraftsArea();
-//  } else if (currentMsgIdx >= 0 && currentMsgs && currentMsgs[currentMsgIdx]) {
-//    await openMessage(currentMsgIdx, currentArea ? 'echo' : 'netmail');
-//  } else if (currentArea && currentArea.id) {
-//    await openArea(currentArea.id);
-//  } else if (composeMode === 'netmail') {
-//    await switchTab('netmail');
-//  } else {
-//    await switchTab('areas');
-//  }
-//}
-
 // возвращаемся в виртуальную папку "МНЕ" после закрытия редактора / нажатия "отмена"
   const retVirt = window._gwReturnVirtArea;
   window._gwReturnVirtArea = null;
@@ -2873,12 +2938,6 @@ async function submitMessage() {
       if (replyQuoteBlocks.length) {
         const chunks = [];
 
-// Старый цикл сборки текста при отправке
-//        for (const b of replyQuoteBlocks) {
-//          chunks.push(b.text);
-//          if (b.reply && b.reply.trim()) { chunks.push(''); chunks.push(b.reply.trim()); chunks.push(''); }
-//        }
-
 // Новый цикл сборки текста при отправке
         for (const b of replyQuoteBlocks) {
           if (b.text && b.text.trim()) chunks.push(b.text);
@@ -2896,7 +2955,7 @@ async function submitMessage() {
       if (signText) parts.push('--\n' + signText);
       return parts.join('\n\n');
     })(),
-    tearline: 'GoldWeb/jNode',
+    tearline: 'FidoCat 2.0/jNode',
     origin: (currentUser && currentUser.origin) || '',
     reply_msgid: replyMsgObj ? (replyMsgObj.msgid || '') : ''
   };
@@ -2924,23 +2983,6 @@ async function submitMessage() {
       setTimeout(checkPendingTossingStatus, 3500);
       setTimeout(checkPendingTossingStatus, 7000);
       saveSentMessageLocal({ mode: 'echo', area_id: payload.area_id, area_name: payload.area_name, from_name: payload.from_name || (currentUser ? currentUser.ftn_name : ''), to_name: payload.to_name, to_address: '', from_ftn_addr: currentUser ? (currentUser.post_ftn_address || currentUser.ftn_address) : '', subject: payload.subject, message: payload.text, msgid: r.msgid || '' });
-//      await idbDeleteDraft(activeDraftId); activeDraftId = null;
-//      openArea(payload.area_id);
-//    } else {
-//      const nmRes = await api('/api/netmail', { method: 'POST', body: JSON.stringify(payload) });
-//      saveSentMessageLocal({
-//        mode: 'netmail', area_id: 0, area_name: 'NETMAIL',
-//        from_name: payload.from_name || (currentUser ? currentUser.ftn_name : ''),
-//        to_name: payload.to_name, to_address: payload.to_address,
-//        from_ftn_addr: currentUser ? (currentUser.post_ftn_address || currentUser.ftn_address) : '',
-//        subject: payload.subject, message: payload.text,
-//        msgid: (nmRes && nmRes.msgid) || ''
-//      });
-//      setTimeout(() => { if (typeof loadNetmail === 'function' && appIsOnline) loadNetmail().then(() => renderAreas()).catch(() => {}); }, 1500);
-//      setTimeout(() => { if (typeof loadNetmail === 'function' && appIsOnline) loadNetmail().then(() => renderAreas()).catch(() => {}); }, 3500);
-//      await idbDeleteDraft(activeDraftId); activeDraftId = null;
-//      switchTab('netmail');
-//    }
 
 // возвращаемся в вирт.эху "МНЕ" после отправки ответа
       await idbDeleteDraft(activeDraftId); activeDraftId = null;
@@ -3099,7 +3141,10 @@ function updateNetmailBadge(list) {
 function syncNetmailReadToServer(arr) {
   window._gwLastNmSyncTs = Date.now();
   if (token && currentUser && appIsOnline) {
-    api('/api/me/profile', { method: 'POST', body: JSON.stringify({ settings_json: { nm_read: arr } }) }).catch(() => {});
+    api('/api/netmail/read', {
+      method: 'POST',
+      body: JSON.stringify({ read_ids: arr })
+    }).catch(() => {});
   }
 }
 //
@@ -3108,6 +3153,7 @@ function markNetmailRead(id) {
     window._gwSkipAutoReadNmId = null;
     return;
   }
+if (window.gwForcedUnreadHold) window.gwForcedUnreadHold.delete("nm:" + Number(id));
   const s = getReadNetmailSet(); s.add(Number(id));
   const arr = [...s].slice(-500);
   localStorage.setItem("gw_read_nm_" + (currentUser ? currentUser.id : 0), JSON.stringify(arr));
@@ -3142,6 +3188,12 @@ async function markCurrentUnread(e) {
   const isNm = !currentArea || m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL';
 
   if (isNm) {
+
+    const numId = Number(m.id);
+      if (!window.gwForcedUnreadHold) window.gwForcedUnreadHold = new Set();
+      window.gwForcedUnreadHold.add("nm:" + numId);
+      setTimeout(() => { window.gwForcedUnreadHold.delete("nm:" + numId); }, 10000);
+
     const s = getReadNetmailSet();
     s.delete(Number(m.id));
     const arr = [...s].slice(-500);
@@ -3150,32 +3202,9 @@ async function markCurrentUnread(e) {
     renderNetmail();
     renderAreas();
     syncNetmailReadToServer(arr);
+
   } else {
-    const aId = Number(m.echoarea_id || currentArea.id);
-    const aObj = (areas || []).find(x => Number(x.id) === aId);
-    const fSet = getEchoForcedUnreadSet(aId);
-    fSet.add(Number(m.id));
-    saveEchoForcedUnreadSet(aId, fSet, true);
-
-    const curLr = Number(aObj?.last_read_id || currentArea?.last_read_id || 0);
-    const newLr = (curLr >= Number(m.id)) ? Math.max(0, Number(m.id) - 1) : curLr;
-    if (aObj) {
-      aObj.last_read_id = newLr;
-      aObj.unread_msgs = Array.isArray(currentMsgs)
-        ? currentMsgs.filter(x => isEchoMsgUnread(x, newLr, fSet)).length
-        : Math.max(1, Number(aObj.unread_msgs || 0) + 1);
-    }
-    if (currentArea && Number(currentArea.id) === aId) currentArea.last_read_id = newLr;
-    try { localStorage.setItem('gw_areas_cache_' + uid, JSON.stringify(areas)); } catch (err) {}
-
-    renderAreaMsgs();
-    renderAreas();
-    if (appIsOnline) {
-      await api('/api/areas/' + aId + '/read', {
-        method: 'POST',
-        body: JSON.stringify({ last_id: newLr, unread_ids: [...fSet], force_reset: true })
-      }).catch(() => {});
-    }
+    window.toggleMsgUnreadState(m, true);
   }
 
   showToast('Сообщение отмечено как новое');
@@ -3269,26 +3298,78 @@ function renderNetmail() {
   box.innerHTML = filtered.length ? filtered.map(({ m, idx }) => fmtRow(m, idx, false)).join("") : '<div style="padding:12px;color:var(--muted);">Нет писем по фильтру.</div>';
 }
 
+// Новая функция загрузки нетмейла
 async function loadNetmail() {
-  if (Array.isArray(netmailMsgs) && netmailMsgs.length) {
-    try { updateNetmailBadge(netmailMsgs); setNmFilter("all"); } catch (e) {}
+  const lsKey = 'gw_nm_cache_' + (currentUser ? currentUser.id : 0);
+  let hasCached = Array.isArray(netmailMsgs) && netmailMsgs.length > 0;
+
+  // 1. Если в памяти пусто — мгновенно читаем из localStorage
+  if (!hasCached) {
+    try {
+      const lsCached = JSON.parse(localStorage.getItem(lsKey) || '[]');
+      if (Array.isArray(lsCached) && lsCached.length) {
+        netmailMsgs = lsCached;
+        hasCached = true;
+      }
+    } catch (e) {}
   }
-  try {
-    const fresh = await api("/api/netmail");
-    netmailMsgs = Array.isArray(fresh) ? fresh : [];
-    try { idbPutAll("netmail", netmailMsgs); } catch (e) {}
+
+  // Сразу отрисовываем кэш из памяти / localStorage, если он есть
+  if (hasCached) {
     updateNetmailBadge(netmailMsgs);
-    setNmFilter("all");
+    if (typeof renderNetmail === 'function') renderNetmail();
     autoOpenLastReadInSplit('netmail');
-  } catch (e) {
-    if (!netmailMsgs.length) {
-      netmailMsgs = await idbGetAll("netmail");
-      updateNetmailBadge(netmailMsgs);
-      setNmFilter("all");
-      autoOpenLastReadInSplit('netmail');
-    }
+  } else {
+    const box = document.getElementById('netmailList');
+    if (box) box.innerHTML = '<div style="padding:12px;color:var(--muted);">Загрузка писем...</div>';
   }
+
+  // 2. Фоновое чтение из IndexedDB (если кэша ещё не было) и догрузка с сервера
+  setTimeout(async () => {
+    if (!hasCached) {
+      try {
+        const idbCached = await idbGetAll('netmail');
+        if (Array.isArray(idbCached) && idbCached.length) {
+          netmailMsgs = idbCached;
+          hasCached = true;
+          updateNetmailBadge(netmailMsgs);
+          if (!document.getElementById('netmailView').classList.contains('hidden')) {
+            if (typeof renderNetmail === 'function') renderNetmail();
+            autoOpenLastReadInSplit('netmail');
+          }
+        }
+      } catch (e) {}
+    }
+
+    try {
+      const fresh = await api('/api/netmail');
+      if (!Array.isArray(fresh)) return;
+      const prevSig = (netmailMsgs || []).map(m => String(m.id)).join(',');
+      const nextSig = fresh.map(m => String(m.id)).join(',');
+
+      netmailMsgs = fresh;
+      try { localStorage.setItem(lsKey, JSON.stringify(netmailMsgs.slice(0, 300))); } catch (e) {}
+      try { await idbPutAll('netmail', netmailMsgs); } catch (e) {}
+
+      updateNetmailBadge(netmailMsgs);
+      if (!hasCached || prevSig !== nextSig) {
+        if (!document.getElementById('netmailView').classList.contains('hidden')) {
+          if (typeof renderNetmail === 'function') renderNetmail();
+          autoOpenLastReadInSplit('netmail');
+        }
+        if (!document.getElementById('areasView').classList.contains('hidden')) {
+          renderAreas();
+        }
+      }
+    } catch (e) {
+      if (!hasCached && !document.getElementById('netmailView').classList.contains('hidden')) {
+        const box = document.getElementById('netmailList');
+        if (box) box.innerHTML = '<div style="padding:12px;color:var(--red);">Ошибка загрузки Netmail: ' + esc(e.message) + '</div>';
+      }
+    }
+  }, 20);
 }
+//
 
 async function loadAreafix() {
   afLinks = await api('/api/areafix/links');
@@ -3378,11 +3459,21 @@ function toggleUserCard(id) {
 
 async function loadUsers() {
   try {
+    const curBrand = localStorage.getItem('gw_active_brand') || 'FidoCat';
+    const brandBarHtml =
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;margin-bottom:8px;background:rgba(255,255,255,0.03);border:1px solid var(--border);border-radius:4px;">' +
+        '<span style="color:var(--cyan);">Бренд в шапке сайта:</span>' +
+        '<div style="display:flex;gap:6px;">' +
+          '<button type="button" class="' + (curBrand === 'FidoCat' ? 'active' : '') + '" onclick="switchSystemBrand(\'FidoCat\')" style="margin:0;padding:4px 10px;">FidoCat</button>' +
+          '<button type="button" class="' + (curBrand === 'GoldWeb' ? 'active' : '') + '" onclick="switchSystemBrand(\'GoldWeb\')" style="margin:0;padding:4px 10px;">GoldWeb</button>' +
+        '</div>' +
+      '</div>';
+
     const users = await api('/api/users');
     if (!adminAllAreas.length) { try { adminAllAreas = await api('/api/areas'); } catch (e) { adminAllAreas = areas || []; } }
     const adminCount = users.filter(x => x.is_admin).length;
 
-    document.getElementById('usersList').innerHTML = users.map(u => {
+    document.getElementById('usersList').innerHTML = brandBarHtml + users.map(u => {
       const isOpen = expandedUserIds.has(Number(u.id));
       const canDemoteAdmin = !u.is_admin || (adminCount > 1 && currentUser && Number(u.id) !== Number(currentUser.id));
       const roSet = new Set((u.ro_areas || ['701.LOCAL']).map(x => String(x).toUpperCase()));
@@ -3506,7 +3597,6 @@ let profSelectedMods = new Set();
 let profCustomNames = {};
 
 
-
 async function openProfile() {
   ['profMainBody', 'profTplBody', 'profCrossBody', 'profModBox', 'profCustomNamesBox'].forEach(id => {
     const el = document.getElementById(id);
@@ -3530,14 +3620,56 @@ async function openProfile() {
   if (!areas.length) {
     try { areas = JSON.parse(localStorage.getItem('gw_areas_cache_' + (currentUser ? currentUser.id : 0)) || '[]'); } catch (e) {}
   }
-  document.getElementById("profName").value = currentUser.ftn_name || "";
-  document.getElementById("profOrigin").value = currentUser.origin || "";
+//  document.getElementById("profName").value = currentUser.ftn_name || "";
+//  document.getElementById("profOrigin").value = currentUser.origin || "";
+//  if (document.getElementById("profAliases")) document.getElementById("profAliases").value = getUserAliases().join(", ");
+//  const tpl = getMsgTemplate();
+//  if (document.getElementById("tplReplyGreet")) document.getElementById("tplReplyGreet").value = tpl.replyGreet;
+//  if (document.getElementById("tplNewGreet")) document.getElementById("tplNewGreet").value = tpl.newGreet;
+//  if (document.getElementById("tplSign")) document.getElementById("tplSign").value = tpl.sign;
+//  renderCpFoldersIntoDom(getCrosspostFolders());
+  const isDemo = Boolean(currentUser && currentUser.is_demo);
+
+  const nameInp = document.getElementById("profName");
+  const origInp = document.getElementById("profOrigin");
+  if (nameInp) {
+    nameInp.value = currentUser.ftn_name || "";
+    nameInp.disabled = isDemo;
+  }
+  if (origInp) {
+    origInp.value = currentUser.origin || "";
+    origInp.disabled = isDemo;
+  }
+
   if (document.getElementById("profAliases")) document.getElementById("profAliases").value = getUserAliases().join(", ");
   const tpl = getMsgTemplate();
   if (document.getElementById("tplReplyGreet")) document.getElementById("tplReplyGreet").value = tpl.replyGreet;
   if (document.getElementById("tplNewGreet")) document.getElementById("tplNewGreet").value = tpl.newGreet;
   if (document.getElementById("tplSign")) document.getElementById("tplSign").value = tpl.sign;
   renderCpFoldersIntoDom(getCrosspostFolders());
+
+  // Скрываем кнопки-заголовки спойлеров "Я модератор" и "Кастомные имена" для демо-пользователя
+  const modBox = document.getElementById("profModBox");
+  const customBox = document.getElementById("profCustomNamesBox");
+  if (modBox && modBox.previousElementSibling) {
+    modBox.previousElementSibling.classList.toggle("hidden", isDemo);
+  }
+  if (customBox && customBox.previousElementSibling) {
+    customBox.previousElementSibling.classList.toggle("hidden", isDemo);
+  }
+
+  // Синхронизируем список модераторских эх строго с [RW] (can_write !== false) и локальным кэшем
+  const rwSet = new Set((areas || []).filter(a => a.can_write !== false).map(a => String(a.name).toUpperCase()));
+  const uid = currentUser ? currentUser.id : 0;
+  let localMods = null;
+  try { localMods = JSON.parse(localStorage.getItem('gw_mod_areas_' + uid) || 'null'); } catch (e) {}
+  const baseMods = Array.isArray(localMods) ? localMods : (currentUser.mod_areas || []);
+  profSelectedMods = new Set(baseMods.map(x => String(x).toUpperCase()).filter(x => !rwSet.size || rwSet.has(x)));
+
+  profCustomNames = isDemo ? {} : Object.assign({}, getEchoCustomNamesMap());
+  renderProfModAreas();
+  renderProfCustomNames();
+}
 
   // Синхронизируем список модераторских эх строго с [RW] (can_write !== false) и локальным кэшем
   const rwSet = new Set((areas || []).filter(a => a.can_write !== false).map(a => String(a.name).toUpperCase()));
@@ -3550,7 +3682,6 @@ async function openProfile() {
   profCustomNames = Object.assign({}, getEchoCustomNamesMap());
   renderProfModAreas();
   renderProfCustomNames();
-}
 
 function onToggleModAreaCb(up, cb) {
   const actionTxt = cb.checked ? ('Назначить себя модератором в эхе ' + up + '?') : ('Снять права модератора в эхе ' + up + '?');
@@ -3613,45 +3744,50 @@ function renderProfCustomNames() {
 
 async function saveProfile() {
   const uid = currentUser ? currentUser.id : 0;
+  const isDemo = Boolean(currentUser && currentUser.is_demo);
+
   const aliasesStr = document.getElementById("profAliases") ? document.getElementById("profAliases").value.trim() : getUserAliases().join(', ');
   const msgTplObj = {
     replyGreet: document.getElementById("tplReplyGreet") ? document.getElementById("tplReplyGreet").value : '',
     newGreet: document.getElementById("tplNewGreet") ? document.getElementById("tplNewGreet").value : '',
     sign: document.getElementById("tplSign") ? document.getElementById("tplSign").value : '',
-    tearline: document.getElementById("tplTearline") ? document.getElementById("tplTearline").value.trim() : 'GoldWeb/jNode'
+    tearline: document.getElementById("tplTearline") ? document.getElementById("tplTearline").value.trim() : 'FidoCat 2.0/jNode'
   };
   const cpFoldersArr = collectCpFoldersFromDomSafe();
   const rwSetSave = new Set((areas || []).filter(a => a.can_write !== false).map(a => String(a.name).toUpperCase()));
-  const mod_areas = [...profSelectedMods].filter(x => !rwSetSave.size || rwSetSave.has(x));
+
+  const mod_areas = isDemo ? [] : [...profSelectedMods].filter(x => !rwSetSave.size || rwSetSave.has(x));
+  const safeCustomNames = isDemo ? {} : profCustomNames;
+  const safeFtnName = isDemo ? currentUser.ftn_name : document.getElementById("profName").value;
+  const safeOrigin = isDemo ? currentUser.origin : document.getElementById("profOrigin").value;
 
   localStorage.setItem("gw_aliases_" + uid, aliasesStr);
   localStorage.setItem("gw_mod_areas_" + uid, JSON.stringify(mod_areas));
   localStorage.setItem('gw_msg_tpl_' + uid, JSON.stringify(msgTplObj));
   saveCrosspostFolders(cpFoldersArr);
-  saveEchoCustomNamesMap(profCustomNames);
+  saveEchoCustomNamesMap(safeCustomNames);
 
   try {
     const settings_json = {
       aliases: aliasesStr,
       msg_tpl: msgTplObj,
       cp_folders: cpFoldersArr,
-      echo_names: profCustomNames,
+      echo_names: safeCustomNames,
       mob_tpl: localStorage.getItem('gw_mob_tpl') || 'edge'
     };
     const r = await api("/api/me/profile", {
       method: "POST",
       body: JSON.stringify({
-        ftn_name: document.getElementById("profName").value,
-        origin: document.getElementById("profOrigin").value,
+        ftn_name: safeFtnName,
+        origin: safeOrigin,
         mod_areas,
         settings_json
       })
     });
     if (r.user) {
-      const latestMods = [...profSelectedMods].filter(x => !rwSetSave.size || rwSetSave.has(x));
-      currentUser = Object.assign({}, r.user, { mod_areas: latestMods });
+      currentUser = Object.assign({}, r.user, { mod_areas });
       localStorage.setItem("gw_user", JSON.stringify(currentUser));
-      localStorage.setItem("gw_mod_areas_" + uid, JSON.stringify(latestMods));
+      localStorage.setItem("gw_mod_areas_" + uid, JSON.stringify(mod_areas));
       applyServerProfileSettings(currentUser);
     }
     const postInfo = (currentUser.post_ftn_address && currentUser.post_ftn_address !== currentUser.ftn_address) ? (" → " + currentUser.post_ftn_address) : "";
@@ -3660,42 +3796,6 @@ async function saveProfile() {
     showToast("Профиль, папки и настройки сохранены в базе");
   } catch (e) { showToast(e.message, true); }
 }
-
-
-
-//(function gwAutoLandscapeFullscreen() {
-//  const isMobLandscape = () => Math.min(window.innerWidth, window.innerHeight) <= 520 && window.innerWidth > window.innerHeight && window.matchMedia("(pointer: coarse)").matches;
-//  const syncFsBtn = () => {
-//    const sm = document.getElementById("settingsMenu");
-//    if (!sm) return;
-//    let btn = document.getElementById("btnMenuExitFs");
-//    if (!btn) {
-//      btn = Object.assign(document.createElement("button"), {
-//        id: "btnMenuExitFs", type: "button", textContent: "Обычный экран",
-//        onclick: () => { closeSettingsMenu(); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); }
-//      });
-//      btn.style.cssText = "text-align:left;width:100%;margin:0;";
-//      sm.insertBefore(btn, sm.firstChild);
-//    }
-//    btn.classList.toggle("hidden", !document.fullscreenElement);
-//  };
-//  const tryFs = () => {
-//    if (document.body.classList.contains("mob-tpl-default")) return;
-//    if (isMobLandscape() && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-//      document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
-//    }
-//  };
-//  const checkExit = () => {
-//    syncFsBtn();
-//    if (window.innerHeight > window.innerWidth && document.fullscreenElement && document.exitFullscreen) {
-//      document.exitFullscreen().catch(() => {});
-//    }
-//  };
-//  document.addEventListener("pointerdown", tryFs, { passive: true });
-//  document.addEventListener("fullscreenchange", syncFsBtn);
-//  window.addEventListener("orientationchange", () => setTimeout(checkExit, 150));
-//  window.addEventListener("resize", checkExit);
-//})();
 
 (function gwAutoLandscapeFullscreen() {
   const isMobLandscape = () => Math.min(window.innerWidth, window.innerHeight) <= 520 && window.innerWidth > window.innerHeight && window.matchMedia("(pointer: coarse)").matches;
@@ -4047,17 +4147,6 @@ function openStarredArea() {
     distributeSplitPanes();
   }
 
-//  function keepLeftPaneVisible(forceId) {
-//    if (curMode === "full") return;
-//    const lIds = getLeftIds();
-//    if (forceId && lIds.includes(forceId)) lastLeftId = forceId;
-//    if (!lIds.includes(lastLeftId)) lastLeftId = "areasView";
-//    lIds.forEach(id => {
-//      const el = document.getElementById(id);
-//      if (el) el.classList.toggle("hidden", id !== lastLeftId);
-//    });
-//  }
-
 // replace keepLeftPanelVisible
   function keepLeftPaneVisible(forceId) {
     if (curMode === "full") {
@@ -4145,8 +4234,6 @@ function openStarredArea() {
       };
     }
   });
-
-  
 
   const origSync = window.syncSettingsMenuState;
   window.syncSettingsMenuState = function() {
@@ -4324,40 +4411,38 @@ document.addEventListener("click", e => {
   };
 })();
 
-async function renderAppVersionLabel() {
-  let ver = '';
-  try {
-    const res = await fetch('/api/version', { cache: 'no-store' });
-    if (res.ok) {
-      const data = await res.json();
-      ver = data.version || '';
-    }
-  } catch (e) {}
-
-  if (!ver && 'caches' in window) {
-    try {
-      const keys = await caches.keys();
-      const gwKey = keys.find(k => k.startsWith('goldweb-'));
-      if (gwKey) ver = gwKey.replace(/^goldweb-(static-v)?/, '');
-    } catch (e) {}
-  }
-
-  if (!ver) return;
-
-  // Ищем элемент, содержащий "GoldWeb v1.0" (в окне "О программе" или футере)
-  const candidates = [...document.querySelectorAll('#aboutView *, footer *, .brand *')];
-  for (const el of candidates) {
-    if (el.children.length === 0 && /GoldWeb\s*v?1\.0/i.test(el.textContent || '')) {
-      let sub = el.parentElement.querySelector('.gw-build-ver');
-      if (!sub) {
-        sub = document.createElement('div');
-        sub.className = 'gw-build-ver';
-        sub.style.cssText = 'font-size:0.85em;color:var(--cyan);margin-top:2px;';
-        el.insertAdjacentElement('afterend', sub);
-      }
-      sub.textContent = ver;
-    }
-  }
+function applyActiveBrandName(name) {
+  const brand = name === 'GoldWeb' ? 'GoldWeb' : 'FidoCat';
+  localStorage.setItem('gw_active_brand', brand);
+  const mobTitle = document.getElementById('gwMobBrandTitle');
+  if (mobTitle) mobTitle.textContent = brand;
+  const deskTitle = document.querySelector('header .brand .fc-brand-title');
+  if (deskTitle) deskTitle.textContent = brand;
 }
 
-document.addEventListener('DOMContentLoaded', renderAppVersionLabel);
+async function syncActiveBrandFromServer() {
+  applyActiveBrandName(localStorage.getItem('gw_active_brand') || 'FidoCat');
+  try {
+    const res = await fetch('/api/brand', { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.brand_name) applyActiveBrandName(data.brand_name);
+    }
+  } catch (e) {}
+}
+
+async function switchSystemBrand(nextBrand) {
+  try {
+    const r = await api('/api/brand', { method: 'POST', body: JSON.stringify({ brand_name: nextBrand }) });
+    if (r && r.brand_name) {
+      applyActiveBrandName(r.brand_name);
+      if (typeof loadUsers === 'function') loadUsers();
+      showToast('Название бренда в шапке изменено на: ' + r.brand_name);
+    }
+  } catch (e) { showToast(e.message, true); }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  ['gw_preview_brand_name', 'gw_preview_brand_font', 'gw_preview_brand_gold', 'gw_preview_brand_size'].forEach(k => localStorage.removeItem(k));
+  syncActiveBrandFromServer();
+});

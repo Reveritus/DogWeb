@@ -760,6 +760,21 @@ body.mob-tpl-edge :is(#profileView, #areafixView, #outboxView, #usersView, #sear
   color: #ffffff !important;
 }
 
+/* Осветлённый фон для новых окон в мобильных OLED-шаблонах */
+body.mob-tpl-oled :is(#pagesAdminView, #customPageView) .card,
+body.mob-tpl-compact :is(#pagesAdminView, #customPageView) .card,
+body.mob-tpl-edge :is(#pagesAdminView, #customPageView) .card {
+  background: #242836 !important;
+  border: 1px solid #4c5675 !important;
+}
+body.mob-tpl-oled #pagesAdminView :is(input, textarea, select),
+body.mob-tpl-compact #pagesAdminView :is(input, textarea, select),
+body.mob-tpl-edge #pagesAdminView :is(input, textarea, select) {
+  background: #2f3547 !important;
+  border: 1px solid #596487 !important;
+  color: #ffffff !important;
+}
+
 /* Мобильный режим: списки сообщений и эх от самого левого до самого правого края без пустого места */
 @media (max-width: 900px), (pointer: coarse) and (max-width: 1366px) {
   body:not(.mob-tpl-default) #splitLeftPane,
@@ -1466,5 +1481,49 @@ body:not(.mob-tpl-default) #gwMobBrandArrowSvg.gw-hide-root-arrow {
     grid-column: 2 / 3;
     grid-row: 1 / 7;
     align-self: center;
+  }
+}
+
+@font-face {
+  font-family: "GwLocalR";
+  src: url("/fonts/r.ttf") format("truetype");
+  font-display: swap;
+}
+
+/* Золотой шрифт r.ttf для логотипа (в шапке и в "О программе") */
+#gwMobBrandTitle,
+.fc-brand-title {
+  font-family: "GwLocalR", Georgia, serif !important;
+  font-size: 24px !important;
+  line-height: 1.15 !important;
+  background: linear-gradient(180deg, #fff7cc 0%, #f5cb5c 35%, #d49b27 65%, #ffe885 100%) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  filter: drop-shadow(0 1px 1px #000) !important;
+}
+
+/* Базовый вид (десктоп): показываем .fc-brand-title, скрываем мобильную обёртку */
+header .brand .fc-brand-title {
+  display: inline-block !important;
+}
+header .brand #gwMobBrandCol,
+header .brand #gwMobBrandArrowSvg {
+  display: none !important;
+}
+
+/* Мобильные шаблоны (кроме mob-tpl-default): скрываем .fc-brand-title, показываем #gwMobBrandCol */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #gwMobBrandTitle,
+  body:not(.mob-tpl-default) .fc-brand-title {
+    font-size: 22px !important;
+  }
+  body:not(.mob-tpl-default) header .brand .fc-brand-title {
+    display: none !important;
+  }
+  body:not(.mob-tpl-default) header .brand #gwMobBrandCol {
+    display: flex !important;
+  }
+  body:not(.mob-tpl-default) header .brand #gwMobBrandArrowSvg:not(.gw-hide-root-arrow) {
+    display: inline-flex !important;
   }
 }

@@ -1,7 +1,11 @@
 // Copyright (c) 2023-2026 Oleg Nazaroff 2:50/700
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-if (typeof echoThreadMode !== 'undefined') echoThreadMode = localStorage.getItem('gw_thread_mode') !== '0';
+// Цепочки (треды) включены по-умолчанию
+//if (typeof echoThreadMode !== 'undefined') echoThreadMode = localStorage.getItem('gw_thread_mode') !== '0';
+// или - отключены
+if (typeof echoThreadMode !== 'undefined') echoThreadMode = localStorage.getItem('gw_thread_mode') === '1';
+
 const gwIsMob = () => window.innerWidth <= 900 || window.matchMedia('(pointer: coarse)').matches;
 const gwIsMobTpl = () => gwIsMob() && !document.body.classList.contains('mob-tpl-default');
 const gwIsMobSplit = () => gwIsMobTpl() && (document.body.classList.contains('split-h') || document.body.classList.contains('split-v'));
@@ -9,14 +13,6 @@ const gwIsVis = id => { const el = document.getElementById(id); return Boolean(e
 const GW_SERVICE_IDS = ['aboutView', 'helpView', 'faqView', 'profileView', 'areafixView', 'outboxView', 'usersView', 'searchView', 'scoringView'];
 
 window.syncGoldWebUiState = function() {
-// add check - if not mobile
-//if (!gwIsMobTpl()) {
-//    document.body.classList.remove('gw-compose-full', 'gw-mob-areas-full');
-//    document.getElementById('splitLeftPane')?.classList.remove('gw-temp-hide');
-//    document.getElementById('splitResizer')?.classList.remove('gw-temp-hide');
-//    document.getElementById('splitRightPane')?.classList.remove('gw-temp-hide');
-//    return;
-//  }
   const inCompose = gwIsMobTpl() && gwIsVis('composeView');
   document.body.classList.toggle('gw-compose-full', inCompose);
   document.getElementById('btnMobCompose')?.classList.toggle('gw-hide-in-compose', inCompose);
@@ -181,7 +177,7 @@ function gwFormatListAndActive() {
 let _needTop = false;
 ['openArea', 'openSentArea', 'openCrosspostArea', 'openDraftsArea', 'openStarredArea'].forEach(fn => { const o = window[fn]; if (typeof o === 'function') window[fn] = async function() { _needTop = true; const r = await o.apply(this, arguments); window.syncGoldWebUiState(); return r; }; });
 const _oRA = window.renderAreaMsgs;
-window.renderAreaMsgs = function() { const r = _oRA ? _oRA.apply(this, arguments) : undefined; gwFormatListAndActive(); if (_needTop && gwIsMobSplit() && typeof currentMsgs !== 'undefined' && currentMsgs.length) { _needTop = false; const m = (document.querySelector('#msgsList .msg-row[onclick*="openMessage"]')?.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)/); if (typeof openMessage === 'function') openMessage(m ? Number(m[1]) : 0, 'echo'); } return r; };
+window.renderAreaMsgs = function() { const r = _oRA ? _oRA.apply(this, arguments) : undefined; gwFormatListAndActive(); _needTop = false; return r; };
 window.setNmFilter = function() {};
 const _oRN = window.renderNetmail;
 window.renderNetmail = function() { if (typeof nmFilterMode !== 'undefined') nmFilterMode = 'all'; const r = _oRN ? _oRN.apply(this, arguments) : undefined; gwFormatListAndActive(); return r; };
@@ -197,8 +193,28 @@ window.applyViewMode = function(mode) {
   if (cur !== 'full') document.body.classList.add('split-mode-' + sType);
   gwFormatListAndActive(); window.syncGoldWebUiState(); return r;
 };
+// блок выбора шрифта новый
 const _oTF = window.toggleFontPanel;
-window.toggleFontPanel = function() { const r = _oTF ? _oTF.apply(this, arguments) : undefined; const fp = document.getElementById('fontPanel'), main = document.querySelector('main'); if (fp && !fp.classList.contains('hidden') && gwIsMob() && main) { if (fp.parentElement !== main) main.insertBefore(fp, main.firstChild); fp.style.setProperty('flex-shrink', '0', 'important'); main.scrollTop = 0; } return r; };
+window.toggleFontPanel = function() {
+  const r = _oTF ? _oTF.apply(this, arguments) : undefined;
+  const fp = document.getElementById('fontPanel');
+  if (fp && !fp.classList.contains('hidden')) {
+    if (fp.parentElement !== document.body) document.body.appendChild(fp);
+    fp.style.cssText =
+      'position:fixed !important;' +
+      'top:54px !important;' +
+      'left:50% !important;' +
+      'transform:translateX(-50%) !important;' +
+      'z-index:99980 !important;' +
+      'width:min(440px, calc(100vw - 16px)) !important;' +
+      'max-height:calc(100dvh - 64px) !important;' +
+      'overflow-y:auto !important;' +
+      'margin:0 !important;' +
+      'box-shadow:0 12px 36px rgba(0, 0, 0, 0.88) !important;';
+  }
+  return r;
+};
+// конец блока выбора шрифта
 const _oOC = window.openComposer;
 window.openComposer = function() {
   const r = _oOC ? _oOC.apply(this, arguments) : undefined; window.syncGoldWebUiState();
@@ -246,17 +262,27 @@ document.addEventListener('DOMContentLoaded', () => {
     const col = Object.assign(document.createElement('div'), { id: 'gwStatusCacheCol' });
     np.parentNode.insertBefore(col, np); col.append(np, sy); sy.addEventListener('click', e => e.stopPropagation());
   }
-  if (brand && !brand.dataset.gwReady) {
-    brand.dataset.gwReady = '1'; brand.classList.add('gw-brand-back-zone');
-    const _k = [73, 49, 108, 35, 119, 82, 57, 161], _b = atob('C04bYRELHA==');
-    const _t = new TextDecoder().decode(new Uint8Array([..._b].map((c, i) => c.charCodeAt(0) ^ _k[i % 8] ^ ((i * 11 + 5) & 255))));
+
+      if (brand && !brand.dataset.gwReady) {
+    brand.dataset.gwReady = '1';
+    brand.classList.add('gw-brand-back-zone');
+    const _t = localStorage.getItem('gw_active_brand') || 'FidoCat';
+
+    brand.querySelectorAll('.fc-brand-title, #gwDeskBrandText, #gwMobBrandCol, #gwMobBrandArrowSvg').forEach(el => {
+      if (el.classList.contains('fc-brand-title')) el.style.display = 'none';
+      else el.remove();
+    });
     [...brand.childNodes].forEach(n => { if (n.nodeType === 3 && n.textContent.trim()) n.textContent = ''; });
+
     const ar = Object.assign(document.createElement('div'), { id: 'gwMobBrandArrowSvg', innerHTML: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="square"><line x1="20" y1="12" x2="5" y2="12"/><polyline points="12 5 5 12 12 19"/></svg>' });
     const tc = Object.assign(document.createElement('div'), { id: 'gwMobBrandCol' });
     const tt = Object.assign(document.createElement('div'), { id: 'gwMobBrandTitle', textContent: _t });
     const ta = Object.assign(document.createElement('div'), { id: 'gwMobBrandArea' });
-    tc.append(tt, ta); brand.insertBefore(tc, brand.firstChild); brand.insertBefore(ar, brand.firstChild);
+    tc.append(tt, ta);
+    brand.insertBefore(tc, brand.firstChild);
+    brand.insertBefore(ar, brand.firstChild);
   }
+
   if (hdr && sb) {
     const env = Object.assign(document.createElement('button'), { id: 'btnMobCompose', type: 'button', innerHTML: '<svg viewBox="0 0 24 24" width="34" height="34" fill="none"><rect x="1.5" y="4" width="21" height="16" rx="2.5" fill="#ffffff" stroke="#000000" stroke-width="2.2"/><path d="M2.2 19.2 L9.5 12.2 M21.8 19.2 L14.5 12.2" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/><path d="M2.2 4.8 L10.7 12.8 Q12 14 13.3 12.8 L21.8 4.8" fill="#ffffff" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/></svg>', onclick: e => { e.stopPropagation(); if (gwIsVis('readView') && typeof replyCurrent === 'function') replyCurrent(); else if (typeof openComposer === 'function') openComposer(gwIsVis('areaMsgsView') && currentArea && !currentArea.is_virtual && currentArea.can_write !== false ? 'echo' : 'netmail', null); } });
     const sav = Object.assign(document.createElement('button'), { id: 'btnMobSaveSend', type: 'button', className: 'hidden', innerHTML: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>', onclick: e => { e.stopPropagation(); if (typeof submitMessage === 'function') submitMessage(); } });
@@ -374,21 +400,6 @@ document.addEventListener('DOMContentLoaded', () => {
   ['logsOutput', 'logOutput', 'serverLogs', 'watchdogLogs'].forEach(id => reverseLogContainer(document.getElementById(id)));
 });
 
-// 1. Удаляем Раздел 1/2, фиксируем Раздел 2 для split-h, а Вертикальную раскладку оставляем только для ПК/планшетов/альбомной ориентации
-//function updateLayoutSubmenuOptions() {
-//  localStorage.setItem('gw_split_type', '2');
-//  const sub = document.getElementById('layoutSubmenu');
-//  if (!sub) return;
-//  const isPortraitPhone = (window.innerWidth <= 650) && (window.innerHeight > window.innerWidth) && window.matchMedia('(pointer: coarse)').matches;
-//  sub.querySelectorAll('button').forEach(btn => {
-//    const txt = btn.textContent || '';
-//    if (/раздел\s*[12]/i.test(txt)) btn.remove();
-//    if (/вертикальн/i.test(txt)) btn.classList.toggle('hidden', isPortraitPhone);
-//  });
-//}
-//window.addEventListener('resize', updateLayoutSubmenuOptions);
-//document.addEventListener('DOMContentLoaded', updateLayoutSubmenuOptions);
-
 // 2. Автосохранение списка эх в "Я модератор" сразу при переключении чекбокса (без риска забыть нажать Сохранить)
 const _origToggleMod = window.onToggleModAreaCb;
 window.onToggleModAreaCb = function(up, cb) {
@@ -404,7 +415,7 @@ function injectWebpointMemoIntoHelp() {
   const memo = Object.assign(document.createElement('div'), { id: 'gwHelpWebpointMemo', className: 'card' });
   memo.style.cssText = 'border-left:3px solid var(--cyan);line-height:1.45;margin-top:10px;';
   memo.innerHTML = '<div style="font-weight:bold;color:var(--gold);margin-bottom:6px;">Памятка для веб-пойнтов</div>' +
-    '• Читать все эхи на узле через GoldWeb можно сразу, но <b>подписка (<code>+ИМЯ.ЭХИ</code>) нужна, чтобы тоссер jNode разрешал вам писать в эту эху</b>.<br/>' +
+    '• Читать все эхи на узле через FidoCat можно сразу, но <b>подписка (<code>+ИМЯ.ЭХИ</code>) нужна, чтобы тоссер jNode разрешал вам писать в эту эху</b>.<br/>' +
     '• Пока вы работаете только через браузер, держите включённым <b>Web-режим</b> в разделе Подписка (<code>nooutbound=true</code> в <code>linkoptions</code> PostgreSQL), чтобы узел не копил невостребованные пакеты в <code>echomailawait</code>.';
   hv.appendChild(memo);
 }
@@ -519,132 +530,6 @@ window.gwDiscardComposeWithoutDraft = async function(e) {
   }
 };
 
-// Откат "Прочитать все" через штатную кнопку "Откат" (#btnMenuUndoQuote)
-window.gwUndoMarkAllRead = async function() {
-  const uid = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : 0;
-  const raw = localStorage.getItem('gw_undo_markread_' + uid);
-  if (!raw) return;
-  try {
-    const snap = JSON.parse(raw);
-    if (Array.isArray(snap.areas) && typeof areas !== 'undefined') {
-      for (const item of snap.areas) {
-        const a = areas.find(x => Number(x.id) === Number(item.id));
-        if (a) {
-          a.last_read_id = item.last_read_id;
-          a.unread_msgs = item.unread_msgs;
-          if (typeof saveEchoForcedUnreadSet === 'function') saveEchoForcedUnreadSet(a.id, new Set(item.forced || []));
-          if (typeof api === 'function' && (typeof appIsOnline === 'undefined' || appIsOnline)) {
-            await api('/api/areas/' + a.id + '/read', {
-              method: 'POST',
-              body: JSON.stringify({ last_id: item.last_read_id, unread_ids: item.forced || [], force_reset: true })
-            }).catch(() => {});
-          }
-        }
-      }
-    }
-    if (snap.nmKey && snap.nmVal !== undefined) localStorage.setItem(snap.nmKey, snap.nmVal);
-    localStorage.removeItem('gw_undo_markread_' + uid);
-    if (typeof loadAreas === 'function') await loadAreas();
-    else if (typeof renderAreas === 'function') renderAreas();
-    if (typeof currentArea !== 'undefined' && currentArea && !currentArea.is_drafts && typeof openArea === 'function') await openArea(currentArea.id);
-    if (typeof renderNetmail === 'function') renderNetmail();
-    if (typeof updateUndoQuoteBtn === 'function') updateUndoQuoteBtn();
-    if (typeof showToast === 'function') showToast('Отметка «Прочитать все» отменена');
-  } catch (err) { console.error(err); }
-};
-
-//const _origUpdateUndoBtn = window.updateUndoQuoteBtn;
-//window.updateUndoQuoteBtn = function() {
-//  if (typeof _origUpdateUndoBtn === 'function') _origUpdateUndoBtn.apply(this, arguments);
-//  const btn = document.getElementById('btnMenuUndoQuote');
-//  const cv = document.getElementById('composeView');
-//  const inCompose = cv && !cv.classList.contains('hidden');
-//  if (!btn || inCompose) return;
-//  const uid = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : 0;
-//  const hasSnap = Boolean(localStorage.getItem('gw_undo_markread_' + uid));
-//  btn.classList.toggle('hidden', !hasSnap);
-//  if (hasSnap) btn.textContent = 'Откат';
-//};
-
-const _origUndoQuoteBlock = window.undoQuoteBlock;
-window.undoQuoteBlock = function() {
-  const cv = document.getElementById('composeView');
-  if (!cv || cv.classList.contains('hidden')) {
-    if (typeof closeSettingsMenu === 'function') closeSettingsMenu();
-    return window.gwUndoMarkAllRead();
-  }
-  if (typeof _origUndoQuoteBlock === 'function') return _origUndoQuoteBlock.apply(this, arguments);
-};
-
-// Автоматическое прекращение действия отката и скрытие кнопки "Откат"
-function clearMarkReadUndoSnap() {
-  const uid = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : 0;
-  localStorage.removeItem('gw_undo_markread_' + uid);
-  document.getElementById('btnMenuUndoMarkRead')?.remove();
-  if (typeof updateUndoQuoteBtn === 'function') updateUndoQuoteBtn();
-}
-
-function hasValidMarkReadSnap() {
-  const uid = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : 0;
-  const raw = localStorage.getItem('gw_undo_markread_' + uid);
-  if (!raw) return false;
-  try {
-    const snap = JSON.parse(raw);
-    if (!snap.ts || (Date.now() - snap.ts > 120000)) { clearMarkReadUndoSnap(); return false; }
-    return true;
-  } catch (e) { clearMarkReadUndoSnap(); return false; }
-}
-
-// Переопределяем проверку видимости с учётом срока жизни (2 мин) и мгновенного показа после "Прочитать все"
-window.updateUndoQuoteBtn = function() {
-  const btn = document.getElementById('btnMenuUndoQuote');
-  const cv = document.getElementById('composeView');
-  const inCompose = cv && !cv.classList.contains('hidden');
-  if (!btn) return;
-  if (inCompose) {
-    const cnt = (typeof replyQuoteHistory !== 'undefined' && Array.isArray(replyQuoteHistory)) ? replyQuoteHistory.length : 0;
-    btn.classList.toggle('hidden', cnt === 0);
-    if (cnt > 0) btn.textContent = 'Откат (' + cnt + ')';
-    return;
-  }
-  const ok = hasValidMarkReadSnap();
-  btn.classList.toggle('hidden', !ok);
-  if (ok) btn.textContent = 'Откат';
-};
-
-// Сбрасываем возможность отката при переходе в другую эху, смене вкладки или открытии письма
-['openArea', 'switchTab', 'openMessage'].forEach(fn => {
-  const orig = window[fn];
-  if (typeof orig === 'function') {
-    window[fn] = async function() {
-      clearMarkReadUndoSnap();
-      return orig.apply(this, arguments);
-    };
-  }
-});
-
-// 1. Восстанавливаем запись снимка ластридов при нажатии "Прочитать все" + мгновенный показ кнопки "Откат"
-const _origMarkSectionReadFix = window.markCurrentSectionRead;
-if (typeof _origMarkSectionReadFix === 'function') {
-  window.markCurrentSectionRead = async function() {
-    const uid = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : 0;
-    const nmKey = 'gw_nm_read_' + uid;
-    const snap = {
-      ts: Date.now(),
-      nmKey,
-      nmVal: localStorage.getItem(nmKey) || '[]',
-      areas: (typeof areas !== 'undefined' ? areas : []).map(a => ({
-        id: a.id, last_read_id: a.last_read_id || 0, unread_msgs: a.unread_msgs || 0,
-        forced: typeof getEchoForcedUnreadSet === 'function' ? [...getEchoForcedUnreadSet(a.id)] : []
-      }))
-    };
-    localStorage.setItem('gw_undo_markread_' + uid, JSON.stringify(snap));
-    const r = await _origMarkSectionReadFix.apply(this, arguments);
-    if (typeof updateUndoQuoteBtn === 'function') updateUndoQuoteBtn();
-    return r;
-  };
-}
-
 // 2. При выходе в полноэкранный список эх ("Все эхи") сбрасываем текущую эху и сохраняем состояние навигации
 const _origSyncStateNav = window.syncGoldWebUiState;
 window.syncGoldWebUiState = function() {
@@ -654,43 +539,6 @@ window.syncGoldWebUiState = function() {
     if (typeof saveNavState === 'function') saveNavState({ view: 'areas' });
   }
 };
-
-// 1. Отрисовка Нетмейла сразу при прочтении письма + сохранение "Пометить новым" на сервере
-const _origMarkNmRead = window.markNetmailRead;
-if (typeof _origMarkNmRead === 'function') {
-  window.markNetmailRead = function(id) {
-    const r = _origMarkNmRead.apply(this, arguments);
-    if (typeof renderNetmail === 'function') requestAnimationFrame(renderNetmail);
-    if (typeof renderAreas === 'function') requestAnimationFrame(renderAreas);
-    return r;
-  };
-}
-
-//window.markCurrentUnread = async function() {
-//  const m = (typeof currentMsgs !== 'undefined' && Array.isArray(currentMsgs) && typeof currentMsgIdx === 'number') ? currentMsgs[currentMsgIdx] : null;
-//  if (!m) return;
-//  const isNm = !currentArea || m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL';
-//  if (isNm) {
-//    if (typeof getReadNetmailSet === 'function' && typeof saveReadNetmailSet === 'function') {
-//      const s = getReadNetmailSet(); s.delete(Number(m.id)); saveReadNetmailSet(s);
-//    }
-//    if (typeof renderNetmail === 'function') renderNetmail();
-//  } else {
-//    const aId = Number(m.echoarea_id || currentArea.id);
-//    const aObj = (typeof areas !== 'undefined' ? areas : []).find(x => Number(x.id) === aId);
-//    const fSet = typeof getEchoForcedUnreadSet === 'function' ? getEchoForcedUnreadSet(aId) : new Set();
-//    fSet.add(Number(m.id));
-//    if (typeof saveEchoForcedUnreadSet === 'function') saveEchoForcedUnreadSet(aId, fSet);
-//    const newLastId = (aObj && Number(aObj.last_read_id || 0) >= Number(m.id)) ? Math.max(0, Number(m.id) - 1) : Number(aObj?.last_read_id || 0);
-//    if (aObj) { aObj.last_read_id = newLastId; aObj.unread_msgs = Math.max(1, Number(aObj.unread_msgs || 0) + 1); }
-//    if (typeof api === 'function' && (typeof appIsOnline === 'undefined' || appIsOnline)) {
-//      await api('/api/areas/' + aId + '/read', { method: 'POST', body: JSON.stringify({ last_id: newLastId, unread_ids: [...fSet], force_reset: true }) }).catch(() => {});
-//    }
-//    if (typeof renderAreas === 'function') renderAreas();
-//    if (typeof renderAreaMsgs === 'function') renderAreaMsgs();
-//  }
-//  if (typeof showToast === 'function') showToast('Сообщение отмечено как новое');
-//};
 
 // 2. Удаление черновика из IndexedDB и localStorage, даже если стоим на этом же сообщении
 window.deleteDraftItem = async function(draftId) {
@@ -794,31 +642,6 @@ document.addEventListener('DOMContentLoaded', () => {
 //  const btn = document.getElementById('btnReadMarkUnread') || [...document.querySelectorAll('#readView .toolbar button')].find(b => /новым|непрочитан/i.test(b.textContent));
 //  if (btn) btn.onclick = window.markCurrentUnread;
 //});
-
-// При прочтении сообщения сразу обновляем список сообщений (снимаем жирность) и счётчик в общем списке эх
-const _origOpenMsgFinal = window.openMessage;
-window.openMessage = async function(idx, source) {
-  const res = _origOpenMsgFinal ? await _origOpenMsgFinal.apply(this, arguments) : undefined;
-  if (typeof currentArea !== 'undefined' && currentArea && !currentArea.is_virtual) {
-    const aId = Number(currentArea.id);
-    const fSet = typeof getEchoForcedUnreadSet === 'function' ? getEchoForcedUnreadSet(aId) : new Set();
-    const m = Array.isArray(currentMsgs) ? currentMsgs[idx] : null;
-    if (m && fSet.has(Number(m.id)) && typeof saveEchoForcedUnreadSet === 'function') {
-      fSet.delete(Number(m.id));
-      saveEchoForcedUnreadSet(aId, fSet);
-      if (typeof api === 'function' && (typeof appIsOnline === 'undefined' || appIsOnline)) {
-        api('/api/areas/' + aId + '/read', { method: 'POST', body: JSON.stringify({ last_id: currentArea.last_read_id || 0, unread_ids: [...fSet] }) }).catch(() => {});
-      }
-    }
-    const aObj = (typeof areas !== 'undefined' ? areas : []).find(a => Number(a.id) === aId);
-    if (aObj && typeof isEchoMsgUnread === 'function' && Array.isArray(currentMsgs)) {
-      aObj.unread_msgs = currentMsgs.filter(x => isEchoMsgUnread(x, aObj.last_read_id, fSet)).length;
-    }
-    if (typeof renderAreaMsgs === 'function') renderAreaMsgs();
-    if (typeof renderAreas === 'function') renderAreas();
-  }
-  return res;
-};
 
 // Поддержка подменю "Основные" (#SetMainSubmenu) по аналогии с "О программе" (#aboutSubmenu)
 window.toggleSetMainSubmenu = function(e) {

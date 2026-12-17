@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
 const { Pool } = require('pg');
+const { initLastReadDb, registerLastReadRoutes, getUserNmReadIds } = require('./lastread_server');
 
 const envPath = path.join(__dirname, '.env');
 if (fs.existsSync(envPath)) {
@@ -104,8 +105,6 @@ function writeAudit(user, action, details) {
   const line = `[${ts}] user=${user.username} ftn=${user.ftn_address} action=${action} ${details}\n`;
   fs.appendFile(AUDIT_LOG, line, () => {});
 }
-
-
 
 function hashPassword(pwd) {
   return crypto.createHash('sha256').update(String(pwd)).digest('hex');
@@ -209,9 +208,6 @@ function buildPktBuffer(opts) {
   return Buffer.concat([hdr, msgHdr, dateBuf, toBuf, fromBuf, subjBuf, bodyBuf, endBuf]);
 }
 
-
-
-
 const CP866_TBL = 'АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмноп░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀рстуфхцчшщъыьэюяЁёЄєЇїЎў°∙·√№¤■\u00a0';
 const CP437_TBL = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0';
 const CP866_MAP = new Map([...CP866_TBL].map((c, i) => [c, 0x80 + i]));
@@ -298,20 +294,21 @@ async function initDb() {
     ');'
   );
 
+  await pool.query(
+    'CREATE TABLE IF NOT EXISTS goldweb_config (' +
+    'key VARCHAR(64) PRIMARY KEY,' +
+    'value TEXT NOT NULL' +
+    ');'
+  );
+  await pool.query("INSERT INTO goldweb_config (key, value) VALUES ('brand_name', 'FidoCat') ON CONFLICT (key) DO NOTHING;");
+
   await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS mod_areas TEXT DEFAULT '[]';");
   await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS post_ftn_address VARCHAR(64);");
   await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT FALSE;");
   await pool.query(`ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS ro_areas TEXT DEFAULT '["701.LOCAL"]';`);
   await pool.query("ALTER TABLE goldweb_users ADD COLUMN IF NOT EXISTS settings_json JSONB DEFAULT '{}'::jsonb;");
-  await pool.query(
-    'CREATE TABLE IF NOT EXISTS goldweb_lastread (' +
-    'user_id INTEGER NOT NULL REFERENCES goldweb_users(id) ON DELETE CASCADE,' +
-    'echoarea_id BIGINT NOT NULL,' +
-    'last_id BIGINT NOT NULL DEFAULT 0,' +
-    'PRIMARY KEY (user_id, echoarea_id)' +
-    ');'
-  );
-  await pool.query("ALTER TABLE goldweb_lastread ADD COLUMN IF NOT EXISTS unread_ids TEXT DEFAULT '[]';");
+
+  await initLastReadDb(pool);
 
   await pool.query(
     'CREATE TABLE IF NOT EXISTS goldweb_todo (' +
@@ -330,6 +327,105 @@ async function initDb() {
   await pool.query("UPDATE goldweb_todo SET priority = 'green' WHERE priority = 'yellow' OR priority IS NULL OR priority = '';");
   await pool.query("UPDATE goldweb_todo SET priority = 'yellow' WHERE priority = 'orange';");
   await pool.query("ALTER TABLE goldweb_todo ALTER COLUMN priority SET DEFAULT 'green';");
+
+// админка блока помощи
+  await pool.query(
+    'CREATE TABLE IF NOT EXISTS goldweb_pages (' +
+    'id SERIAL PRIMARY KEY,' +
+    'slug VARCHAR(64) UNIQUE NOT NULL,' +
+    'title VARCHAR(128) NOT NULL,' +
+    'page_type VARCHAR(16) NOT NULL DEFAULT \'custom\',' +
+    'menu_place VARCHAR(16) NOT NULL DEFAULT \'about\',' +
+    'sort_order INTEGER NOT NULL DEFAULT 100,' +
+    'content_json JSONB NOT NULL DEFAULT \'[]\'::jsonb,' +
+    'updated_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW()) * 1000' +
+    ');'
+  );
+
+  const faqExists = await pool.query("SELECT id FROM goldweb_pages WHERE slug = 'faq'");
+  if (faqExists.rows.length === 0) {
+    const defaultFaq = [
+      { q: 'Куда делся мой нетмейл? Исчезли все сообщения!', a: 'Посмотрите, не включена ли в настройках кнопка «Только новые»?' },
+      { q: 'Сеть есть - индикатор "онлайн" горит, но письма не уходят, висят со значком песочных часов и надписью "Тоссинг".', a: 'Проверьте работоспособность серверной части jNode. База сообщений доступна даже если jNode "лежит" или потеряла связь с базой.' }
+    ];
+    await pool.query(
+      "INSERT INTO goldweb_pages (slug, title, page_type, menu_place, sort_order, content_json) VALUES ('faq', 'FAQ', 'faq', 'about', 20, $1::jsonb)",
+      [JSON.stringify(defaultFaq)]
+    );
+  }
+
+  const helpExists = await pool.query("SELECT id FROM goldweb_pages WHERE slug = 'help'");
+  if (helpExists.rows.length === 0) {
+    const defaultHelp = [
+      {
+        title: 'Чтение сообщений',
+        items: [
+          ['Кнопка «След» / клавиша N или →', 'Перейти к следующему сообщению'],
+          ['Кнопка «Пред» / клавиша P или ←', 'Перейти к предыдущему сообщению'],
+          ['Кнопка «Ответить» / клавиша R', 'Ответить на текущее сообщение (работает в любой раскладке)'],
+          ['Настройки → «Кладжи» / клавиша K', 'Показать или скрыть технические строки (кладжи и SEEN-BY)'],
+          ['Кнопка «Пометить новым»', 'Оставить текущее письмо непрочитанным и вернуться в список'],
+          ['Кнопка «← Список» / клавиша Esc', 'Вернуться к списку сообщений']
+        ]
+      },
+      {
+        title: 'Список сообщений в эхе и Netmail',
+        items: [
+          ['Кнопка «+ Написать» / клавиши Ins или W', 'Создать новое сообщение в текущей эхе'],
+          ['Кнопка «Цепочки»', 'Сгруппировать сообщения по темам или показать сплошным списком'],
+          ['Кнопка «Выбрать...»', 'Массово отметить несколько сообщений или веток непрочитанными'],
+          ['Клик по цепочке (▶ / ▼)', 'Развернуть или свернуть ветку обсуждения'],
+          ['Кнопка «← Назад к эхам» / клавиша Esc', 'Вернуться к общему списку эхоконференций']
+        ]
+      },
+      {
+        title: 'Меню «Настройки» (фильтры, сортировка, управление)',
+        items: [
+          ['Настройки → «Только новые»', 'Показывать только непрочитанные эхи и письма'],
+          ['Настройки → «Сначала RW»', 'Поднять эхи с правом записи [RW] в верх списка'],
+          ['Настройки → Сортировка', 'Выбрать критерий сортировки: По дате, По номеру или По теме'],
+          ['Кнопка «Спад» (нажата, подсвечена)', 'Сортировка по убыванию: от новых к старым, от больших номеров к меньшим, от Я к А'],
+          ['Кнопка «Рост» (не нажата)', 'Сортировка по возрастанию: от старых к новым, от меньших номеров к большим, от А к Я'],
+          ['Настройки → «Прочитать все»', 'Отметить все сообщения в текущем открытом разделе прочитанными'],
+          ['Настройки → «Подписка»', 'Подписаться на эхи (+ЭХА), отписаться и настроить Web-режим'],
+          ['Настройки → «Профиль»', 'Настроить имя, Origin, права модератора, шаблон письма и кнопку «Выход»'],
+          ['Настройки → «Шрифт»', 'Выбрать гарнитуру, размер шрифта и межстрочный интервал']
+        ]
+      },
+      {
+        title: 'Редактор ответа и цитирование',
+        items: [
+          ['Одиночный клик / тап по цитате', 'Открыть поле ввода ответа под выбранным блоком цитаты'],
+          ['Двойной клик / тап по цитате', 'Открыть саму цитату для правки или копирования (розоватый блок)'],
+          ['Кнопка «Кому: ▾»', 'Быстро выбрать «All», автора письма или недавнего собеседника'],
+          ['Свайп влево по цитате (смартфон)', 'Удалить блок цитаты из ответа'],
+          ['Кнопка ✕ на цитате (ПК)', 'Удалить блок цитаты из ответа'],
+          ['Настройки → «Откат (N)»', 'Вернуть случайно удалённый блок цитаты на место'],
+          ['Свайп влево по редактору / кнопка «←» / Ctrl+Enter / Esc', 'Завершить ввод абзаца и вернуться к списку блоков']
+        ]
+      },
+      {
+        title: 'Черновики, очередь и офлайн-режим',
+        items: [
+          ['Уход из редактора / кнопка «Отмена»', 'Неотправленное письмо автоматически сохраняется в папку «[ Черновики ]»'],
+          ['Кнопка «Очередь» в шапке', 'Просмотреть и отправить сообщения, созданные без интернета'],
+          ['Кнопка «Офлайн» в шапке', 'Принудительно скачать свежие сообщения всех эх и Netmail на устройство']
+        ]
+      },
+      {
+        title: 'Памятка для веб-пойнтов',
+        items: [
+          ['Подписка (+ИМЯ.ЭХИ)', 'Читать все эхи на узле через GoldWeb можно сразу, но подписка нужна, чтобы тоссер jNode разрешал вам писать в эту эху.'],
+          ['Web-режим (nooutbound=true)', 'Пока вы работаете только через браузер, держите включённым Web-режим в разделе Подписка, чтобы узел не копил невостребованные пакеты в echomailawait.']
+        ]
+      }
+    ];
+    await pool.query(
+      "INSERT INTO goldweb_pages (slug, title, page_type, menu_place, sort_order, content_json) VALUES ('help', 'Помощь', 'help', 'about', 10, $1::jsonb)",
+      [JSON.stringify(defaultHelp)]
+    );
+  }
+// конец админки блока помощи
 
   const adminUser = process.env.WEB_USER || 'user';
   const adminPass = process.env.WEB_PASS || 'admin123';
@@ -361,6 +457,7 @@ function authMiddleware(req, res, next) {
   next();
 }
 
+// начало endpoints
 app.post('/api/login', async (req, res) => {
   try {
     const body = req.body || {};
@@ -377,6 +474,7 @@ app.post('/api/login', async (req, res) => {
       ftn_name: u.ftn_name,
       origin: u.origin,
       post_ftn_address: u.post_ftn_address || '',
+      nm_read_ids: JSON.parse(u.nm_read_ids || '[]'),
       is_admin: u.is_admin, is_demo: Boolean(u.is_demo), mod_areas: JSON.parse(u.mod_areas || '[]'), ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]')
     };
     sessions.set(token, userPayload); saveSessions();
@@ -398,6 +496,7 @@ app.get('/api/me', authMiddleware, async (req, res) => {
         post_ftn_address: u.post_ftn_address || '',
         is_admin: u.is_admin,
         is_demo: Boolean(u.is_demo),
+	nm_read_ids: JSON.parse(u.nm_read_ids || '[]'),
         mod_areas: JSON.parse(u.mod_areas || '[]'),
         ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]'),
         settings_json: u.settings_json || {}
@@ -413,21 +512,12 @@ app.get('/api/me', authMiddleware, async (req, res) => {
   }
 });
 
-app.get("/api/areas", authMiddleware, async (req, res) => {
-  try {
-    const postAddr = getPostAddr(req.user);
-    const q = await pool.query(
-      "SELECT a.id, a.name, a.description, a.grp, a.wlevel, COALESCE(lr.last_id, 0) AS last_read_id, COALESCE(lr.unread_ids, '[]') AS unread_ids, COUNT(m.id)::int AS total_msgs, " +
-      "COUNT(m.id) FILTER (WHERE m.id > COALESCE(lr.last_id, 0) OR m.id = ANY(ARRAY(SELECT jsonb_array_elements_text(COALESCE(lr.unread_ids, '[]')::jsonb)::bigint)))::int AS unread_msgs, " +
-      "MAX(m.id) AS max_id, MAX(m.date) AS last_msg_date, " +
-      "CASE WHEN $2 = $3 THEN TRUE ELSE EXISTS(SELECT 1 FROM subscription s JOIN links l ON l.id = s.link_id WHERE s.echoarea_id = a.id AND l.ftn_address = $2) END AS can_write " +
-      "FROM echoarea a LEFT JOIN echomail m ON m.echoarea_id = a.id LEFT JOIN goldweb_lastread lr ON lr.echoarea_id = a.id AND lr.user_id = $1 GROUP BY a.id, lr.last_id, lr.unread_ids ORDER BY a.name ASC",
-      [req.user.id, postAddr, NODE_ADDR]
-    );
-    const roList = Array.isArray(req.user.ro_areas) ? req.user.ro_areas.map(x => String(x).toUpperCase()) : ['701.LOCAL'];
-    const rows = req.user.is_demo ? q.rows.filter(a => roList.includes(String(a.name).toUpperCase())) : q.rows;
-    res.json(rows.map(r => { let u = []; try { u = JSON.parse(r.unread_ids || '[]'); } catch (e) {} return Object.assign({}, r, { unread_ids: u, unread_msgs: Number(r.unread_msgs || 0) }); }));
-  } catch (e) { res.status(500).json({ error: e.message }); }
+registerLastReadRoutes(app, {
+  pool,
+  authMiddleware,
+  getPostAddr,
+  NODE_ADDR,
+  writeAudit: typeof writeAudit === 'function' ? writeAudit : null
 });
 
 app.get('/api/areas/:id/messages', authMiddleware, async (req, res) => {
@@ -454,46 +544,6 @@ app.get('/api/areas/:id/messages', authMiddleware, async (req, res) => {
       subject: fixFidoMojibake(r.subject),
       message: fixFidoMojibake(r.message)
     })));
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.post('/api/areas/:id/read', authMiddleware, async (req, res) => {
-  try {
-    const areaId = parseInt(req.params.id, 10);
-    const lastId = parseInt(req.body.last_id || '0', 10);
-    const forceReset = Boolean(req.body.force_reset);
-    const hasUnreadArr = Array.isArray(req.body.unread_ids);
-    const unreadJson = hasUnreadArr ? JSON.stringify([...new Set(req.body.unread_ids.map(Number).filter(n => Number.isFinite(n) && n > 0))].slice(-500)) : null;
-
-    if (hasUnreadArr) {
-      await pool.query(
-        'INSERT INTO goldweb_lastread (user_id, echoarea_id, last_id, unread_ids) VALUES ($1, $2, $3, $4) ' +
-        'ON CONFLICT (user_id, echoarea_id) DO UPDATE SET ' +
-        'last_id = CASE WHEN $5 THEN EXCLUDED.last_id ELSE GREATEST(goldweb_lastread.last_id, EXCLUDED.last_id) END, ' +
-        'unread_ids = EXCLUDED.unread_ids',
-        [req.user.id, areaId, lastId, unreadJson, forceReset]
-      );
-    } else {
-      await pool.query(
-        'INSERT INTO goldweb_lastread (user_id, echoarea_id, last_id) VALUES ($1, $2, $3) ' +
-        'ON CONFLICT (user_id, echoarea_id) DO UPDATE SET ' +
-        'last_id = CASE WHEN $4 THEN EXCLUDED.last_id ELSE GREATEST(goldweb_lastread.last_id, EXCLUDED.last_id) END',
-        [req.user.id, areaId, lastId, forceReset]
-      );
-    }
-
-    // Очистку echomailawait делаем только при движении вперёд (не при откате)
-    const postAddr = getPostAddr(req.user);
-    if (!forceReset && postAddr && postAddr !== NODE_ADDR && lastId > 0) {
-      await pool.query(
-        'DELETE FROM echomailawait WHERE link_id IN (SELECT id FROM links WHERE ftn_address = $1) ' +
-        'AND echomail_id IN (SELECT id FROM echomail WHERE echoarea_id = $2 AND id <= $3)',
-        [postAddr, areaId, lastId]
-      );
-    }
-    res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -532,9 +582,9 @@ const kludges = [
 '\x01MSGID: ' + msgid,
 replyToMsgid ? ('\x01REPLY: ' + replyToMsgid) : null,
 '\x01CHRS: CP866 2',
-'\x01PID: GoldWeb 1.0'
+'\x01PID: FidoCat 2.0'
 ].filter(Boolean).join('\r');
-const tearline = String(req.body.tearline || 'GoldWeb/jNode').trim();
+const tearline = String(req.body.tearline || 'FidoCat 2.0/jNode').trim();
 const userOrigin = String(req.body.origin || req.user.origin || req.user.ftn_name).replace(/\s*\(\d+:\d+\/\d+(?:\.\d+)?\)\s*$/, '').trim();
 const cleanBody = String(bodyText || '').replace(/[\r\n]+$/, '');
 const fullText = kludges + '\r' + cleanBody + '\r\r--- ' + tearline + '\r * Origin: ' + userOrigin + ' (' + postAddr + ')\r';
@@ -633,9 +683,9 @@ orig.point ? ('\x01FMPT ' + orig.point) : null,
 dest.point ? ('\x01TOPT ' + dest.point) : null,
 '\x01MSGID: ' + msgid,
 '\x01CHRS: CP866 2',
-'\x01PID: GoldWeb 1.0'
+'\x01PID: FidoCat 2.0'
 ].filter(Boolean).join('\r');
-const tearline = String(req.body.tearline || 'GoldWeb/jNode').trim();
+const tearline = String(req.body.tearline || 'FidoCat 2.0/jNode').trim();
 const cleanNmBody = String(bodyText || '').replace(/[\r\n]+$/, '');
 const fullText = kludges + '\r' + cleanNmBody + '\r\r--- ' + tearline + '\r';
 const pktBuf = buildPktBuffer({
@@ -720,8 +770,8 @@ app.post("/api/areafix/send", authMiddleware, async (req, res) => {
     const bossAddr = orig.zone + ":" + orig.net + "/" + orig.node, dest = parseFtn(bossAddr);
     const linkQ = await pool.query("SELECT pkt_password FROM links WHERE ftn_address = $1", [postAddr]);
     const pktPassword = (linkQ.rows.at(0) && linkQ.rows.at(0).pkt_password) || "";
-    const kludges = ["\x01INTL " + dest.zone + ":" + dest.net + "/" + dest.node + " " + orig.zone + ":" + orig.net + "/" + orig.node, orig.point ? ("\x01FMPT " + orig.point) : null, "\x01MSGID: " + postAddr + " " + crypto.randomBytes(4).toString("hex"), "\x01CHRS: CP866 2", "\x01PID: GoldWeb 1.0"].filter(Boolean).join("\r");
-    const pktBuf = buildPktBuffer({ fromAddr: postAddr, toAddr: bossAddr, fromName: req.user.ftn_name, toName: robotName, subject: password, text: kludges + "\r" + commands + "\r--- GoldWeb/jNode\r", pktPassword, attr: 0x0001 });
+    const kludges = ["\x01INTL " + dest.zone + ":" + dest.net + "/" + dest.node + " " + orig.zone + ":" + orig.net + "/" + orig.node, orig.point ? ("\x01FMPT " + orig.point) : null, "\x01MSGID: " + postAddr + " " + crypto.randomBytes(4).toString("hex"), "\x01CHRS: CP866 2", "\x01PID: FidoCat 2.0"].filter(Boolean).join("\r");
+    const pktBuf = buildPktBuffer({ fromAddr: postAddr, toAddr: bossAddr, fromName: req.user.ftn_name, toName: robotName, subject: password, text: kludges + "\r" + commands + "\r--- FidoCat 2.0/jNode\r", pktPassword, attr: 0x0001 });
     const pktFile = writePktToInbound(pktBuf);
     writeAudit(req.user, "AREAFIX_SEND", "from=" + postAddr + " to=" + bossAddr);
     res.json({ ok: true, pkt: pktFile });
@@ -757,8 +807,11 @@ app.get("/api/audit", authMiddleware, (req, res) => {
 
 app.post('/api/me/profile', authMiddleware, async (req, res) => {
   try {
-    const ftnName = String(req.body.ftn_name || req.user.ftn_name).trim().slice(0, 35);
-    const origin = String(req.body.origin || req.user.origin).trim().slice(0, 120);
+    const isDemo = Boolean(req.user.is_demo);
+    const ftnName = isDemo ? req.user.ftn_name : String(req.body.ftn_name || req.user.ftn_name).trim().slice(0, 35);
+    const origin = isDemo ? req.user.origin : String(req.body.origin || req.user.origin).trim().slice(0, 120);
+//    const ftnName = String(req.body.ftn_name || req.user.ftn_name).trim().slice(0, 35);
+//    const origin = String(req.body.origin || req.user.origin).trim().slice(0, 120);
     let modAreas = Array.isArray(req.user.mod_areas) ? req.user.mod_areas : [];
     if (!req.user.is_demo && Array.isArray(req.body.mod_areas)) {
       modAreas = [...new Set(req.body.mod_areas.map(x => String(x).trim().toUpperCase()).filter(Boolean))];
@@ -778,9 +831,9 @@ app.post('/api/me/profile', authMiddleware, async (req, res) => {
     }
 
     const prevSettings = (req.user.settings_json && typeof req.user.settings_json === 'object') ? req.user.settings_json : {};
-    const nextSettings = (req.body.settings_json && typeof req.body.settings_json === 'object')
-      ? Object.assign({}, prevSettings, req.body.settings_json)
-      : prevSettings;
+    const incomingSettings = (req.body.settings_json && typeof req.body.settings_json === 'object') ? Object.assign({}, req.body.settings_json) : {};
+    if (isDemo) delete incomingSettings.echo_names;
+    const nextSettings = Object.assign({}, prevSettings, incomingSettings);
 
     await pool.query(
       'UPDATE goldweb_users SET ftn_name = $1, origin = $2, mod_areas = $3, settings_json = $4::jsonb WHERE id = $5',
@@ -967,7 +1020,8 @@ app.get('/api/todo', authMiddleware, async (req, res) => {
 
 app.post('/api/todo', authMiddleware, async (req, res) => {
   try {
-    if (req.user.is_demo) return res.status(403).json({ error: 'Демо-режим: добавление записей запрещено' });
+// разрешаем писать в ToDo демо-юзеру
+//    if (req.user.is_demo) return res.status(403).json({ error: 'Демо-режим: добавление записей запрещено' });
     const isAdmin = Boolean(req.user.is_admin);
     const broken = String(req.body.broken || '').trim();
     const feature = String(req.body.feature || '').trim();
@@ -1047,6 +1101,121 @@ app.delete('/api/todo/:id', authMiddleware, async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+app.get('/api/pages', authMiddleware, async (req, res) => {
+  try {
+    const q = await pool.query('SELECT id, slug, title, page_type, menu_place, sort_order, content_json, updated_at FROM goldweb_pages ORDER BY sort_order ASC, id ASC');
+    res.json(q.rows);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.post('/api/pages', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const title = String(req.body.title || '').trim().slice(0, 120);
+    if (!title) return res.status(400).json({ error: 'Укажите название раздела' });
+    const slug = 'custom_' + Date.now();
+    const menuPlace = req.body.menu_place === 'main' ? 'main' : 'about';
+    const sortOrder = parseInt(req.body.sort_order || '100', 10) || 100;
+    const contentJson = Array.isArray(req.body.content_json) ? req.body.content_json : [];
+
+    const q = await pool.query(
+      'INSERT INTO goldweb_pages (slug, title, page_type, menu_place, sort_order, content_json) VALUES ($1, $2, \'custom\', $3, $4, $5::jsonb) RETURNING *',
+      [slug, title, menuPlace, sortOrder, JSON.stringify(contentJson)]
+    );
+    writeAudit(req.user, 'PAGE_CREATE', `slug=${slug} title="${title}"`);
+    res.json({ ok: true, page: q.rows[0] });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.put('/api/pages/:slug', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const slug = String(req.params.slug || '').trim();
+    const title = String(req.body.title || '').trim().slice(0, 120);
+    const menuPlace = req.body.menu_place === 'main' ? 'main' : 'about';
+    const sortOrder = parseInt(req.body.sort_order || '100', 10) || 100;
+    const contentJson = Array.isArray(req.body.content_json) ? req.body.content_json : [];
+
+    await pool.query(
+      'UPDATE goldweb_pages SET title = COALESCE(NULLIF($1, \'\'), title), menu_place = $2, sort_order = $3, content_json = $4::jsonb, updated_at = $5 WHERE slug = $6',
+      [title, menuPlace, sortOrder, JSON.stringify(contentJson), Date.now(), slug]
+    );
+    writeAudit(req.user, 'PAGE_UPDATE', `slug=${slug}`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.delete('/api/pages/:slug', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const slug = String(req.params.slug || '').trim();
+    if (slug === 'faq' || slug === 'help') return res.status(400).json({ error: 'Системный раздел нельзя удалить' });
+    await pool.query('DELETE FROM goldweb_pages WHERE slug = $1', [slug]);
+    writeAudit(req.user, 'PAGE_DELETE', `slug=${slug}`);
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.get('/api/brand', async (req, res) => {
+  try {
+    const q = await pool.query("SELECT value FROM goldweb_config WHERE key = 'brand_name'");
+    res.json({ brand_name: q.rows[0]?.value || 'FidoCat' });
+  } catch (e) {
+    res.json({ brand_name: 'FidoCat' });
+  }
+});
+
+app.post('/api/brand', authMiddleware, async (req, res) => {
+  try {
+    if (!req.user.is_admin) return res.status(403).json({ error: 'Только для сисопа' });
+    const brandName = req.body.brand_name === 'GoldWeb' ? 'GoldWeb' : 'FidoCat';
+    await pool.query(
+      "INSERT INTO goldweb_config (key, value) VALUES ('brand_name', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+      [brandName]
+    );
+    writeAudit(req.user, 'SET_BRAND', 'brand_name=' + brandName);
+    res.json({ ok: true, brand_name: brandName });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+// конец endpoints
+
+async function flushPendingLastreadsToJnode() {
+  try {
+    const now = Date.now();
+    const q = await pool.query(
+      "SELECT lr.user_id, lr.echoarea_id, lr.pending_jnode_id, " +
+      "COALESCE(NULLIF(u.post_ftn_address, ''), u.ftn_address) AS post_addr " +
+      "FROM goldweb_lastread lr JOIN goldweb_users u ON u.id = lr.user_id " +
+      "WHERE lr.pending_jnode_id > 0 AND lr.pending_jnode_at > 0 AND lr.pending_jnode_at <= $1",
+      [now]
+    );
+    for (const row of q.rows) {
+      if (row.post_addr && row.post_addr !== NODE_ADDR) {
+        await pool.query(
+          "DELETE FROM echomailawait WHERE link_id IN (SELECT id FROM links WHERE ftn_address = $1) " +
+          "AND echomail_id IN (SELECT id FROM echomail WHERE echoarea_id = $2 AND id <= $3)",
+          [row.post_addr, row.echoarea_id, row.pending_jnode_id]
+        );
+      }
+      await pool.query(
+        "UPDATE goldweb_lastread SET pending_jnode_id = 0, pending_jnode_at = 0 WHERE user_id = $1 AND echoarea_id = $2",
+        [row.user_id, row.echoarea_id]
+      );
+    }
+  } catch (e) {}
+}
+setInterval(flushPendingLastreadsToJnode, 30000);
 
 const PORT = parseInt(process.env.PORT || '3085', 10);
 const HOST = process.env.HOST || '127.0.0.1';

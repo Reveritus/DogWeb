@@ -168,7 +168,9 @@
     if (!body) return;
     const isAdmin = Boolean(typeof currentUser !== 'undefined' && currentUser && currentUser.is_admin);
     const addCard = document.getElementById('todoAddCard');
-    if (addCard) addCard.classList.toggle('hidden', Boolean(currentUser && currentUser.is_demo));
+//    if (addCard) addCard.classList.toggle('hidden', Boolean(currentUser && currentUser.is_demo));
+if (addCard) addCard.classList.remove('hidden');
+//
     document.getElementById('todoDevFields')?.classList.toggle('hidden', !isAdmin);
 
     if (head) {

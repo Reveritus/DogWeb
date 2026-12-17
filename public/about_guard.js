@@ -29,21 +29,32 @@
     return '';
   }
 
-  async function renderAboutVersion() {
+  async function renderAboutSubInfo() {
     const view = document.getElementById('aboutView');
     if (!view) return;
+    const titleId = _0x3c(_0x2b[0][0]);
+    const target = document.getElementById(titleId);
+    if (!target) return;
+
+    // 1. Строка "(GoldWeb 1.0)" мельче обычным золотым шрифтом
+    let legacyEl = document.getElementById('aboutLegacyVerRow');
+    if (!legacyEl) {
+      legacyEl = document.createElement('div');
+      legacyEl.id = 'aboutLegacyVerRow';
+      legacyEl.style.cssText = 'color:var(--gold, #f5cb5c);font-size:0.85em;font-weight:normal;margin-top:2px;';
+      target.insertAdjacentElement('afterend', legacyEl);
+    }
+    if (legacyEl.textContent !== '(GoldWeb 1.0)') legacyEl.textContent = '(GoldWeb 1.0)';
+
+    // 2. Строка версии сборки ниже
     const ver = await getBuildVer();
     if (!ver) return;
-    const target = [...view.querySelectorAll('*')].find(
-      el => el.children.length === 0 && /GoldWeb\s*v?1\.0/i.test(el.textContent || '')
-    );
-    if (!target) return;
     let badge = document.getElementById('aboutBuildVerRow');
     if (!badge) {
       badge = document.createElement('div');
       badge.id = 'aboutBuildVerRow';
-      badge.style.cssText = 'color:var(--cyan);font-size:0.88em;margin-top:2px;';
-      target.insertAdjacentElement('afterend', badge);
+      badge.style.cssText = 'color:var(--cyan);font-size:0.85em;margin-top:2px;';
+      legacyEl.insertAdjacentElement('afterend', badge);
     }
     if (badge.textContent !== ver) badge.textContent = ver;
   }
@@ -55,11 +66,16 @@
       const _0xd6=new TextEncoder().encode(_0xc5);
       for(let _0xe7=0;_0xe7<_0xd6.length;_0xe7++)_0x92+=_0xd6[_0xe7];
       const _0xf8=document.getElementById(_0xb4);
-      if(_0xf8&&_0xf8.textContent!==_0xc5)_0xf8.textContent=_0xc5;
+      const _0xval=_0xa3===0 ? 'FidoCat 2.0' : _0xc5;
+      if(_0xf8){
+        if(_0xa3===0) _0xf8.classList.add('fc-brand-title');
+        if(_0xf8.textContent!==_0xval)_0xf8.textContent=_0xval;
+      }
     }
     if(_0x92!==114276){const _0x11=document.getElementById('aboutView');if(_0x11)_0x11.innerHTML='';}
-    else { renderAboutVersion(); }
+    else { renderAboutSubInfo(); }
   };
+
   window.openAbout=function(){
     const _0x22=document.getElementById('aboutView');
     if(_0x22&&!document.getElementById('btnAboutBack')){

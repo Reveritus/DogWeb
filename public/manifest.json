@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "GoldWeb — Fidonet Editor",
-  "short_name": "GoldWeb",
+  "name": "FidoCat 2.0 — Fidonet Editor",
+  "short_name": "FidoCat2",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
