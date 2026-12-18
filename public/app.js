@@ -644,24 +644,41 @@ function saveBaseUnreadToStorage() {
     localStorage.setItem("gw_base_unread_" + uid, JSON.stringify(obj));
   } catch (e) {}
 }
+
 function syncBaseUnread(list) {
   loadBaseUnreadFromStorage();
   let changed = false;
   (list || []).forEach(a => {
-    const id = Number(a.id), u = Math.max(0, Number(a.unread_msgs || 0));
-    if (!areaBaseUnread.has(id) || u < areaBaseUnread.get(id)) {
-      areaBaseUnread.set(id, u);
-      changed = true;
+    const id = Number(a.id);
+    const forcedSz = typeof getEchoForcedUnreadSet === 'function' ? getEchoForcedUnreadSet(id).size : 0;
+    const u = Math.max(0, Number(a.unread_msgs || 0), forcedSz);
+    if (!areaBaseUnread.has(id) || u <= areaBaseUnread.get(id)) {
+      if (areaBaseUnread.get(id) !== u) {
+        areaBaseUnread.set(id, u);
+        changed = true;
+      }
     }
   });
   if (changed) saveBaseUnreadToStorage();
 }
 function getDeltaTag(a) {
+  if (!a) return '';
   loadBaseUnreadFromStorage();
-  const u = Math.max(0, Number((a && a.unread_msgs) || 0));
-  const d = u ? Math.max(0, u - (areaBaseUnread.has(Number(a.id)) ? areaBaseUnread.get(Number(a.id)) : u)) : 0;
+  const id = Number(a.id);
+  const forcedSz = typeof getEchoForcedUnreadSet === 'function' ? getEchoForcedUnreadSet(id).size : 0;
+  const u = Math.max(0, Number(a.unread_msgs || 0), forcedSz);
+  if (u === 0) {
+    if (areaBaseUnread.get(id) !== 0) {
+      areaBaseUnread.set(id, 0);
+      saveBaseUnreadToStorage();
+    }
+    return '';
+  }
+  const base = areaBaseUnread.has(id) ? areaBaseUnread.get(id) : u;
+  const d = Math.max(0, u - base);
   return d > 0 ? ' <span style="color:#ff0000;font-weight:normal;">(+' + d + ')</span>' : '';
 }
+
 let netmailMsgs = [], showKludges = false, composeMode = 'echo', replyMsgObj = null, afLinks = [], afAreasList = [];
 
 let appIsOnline = navigator.onLine;

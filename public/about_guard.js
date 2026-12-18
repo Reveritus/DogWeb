@@ -41,7 +41,7 @@
     if (!legacyEl) {
       legacyEl = document.createElement('div');
       legacyEl.id = 'aboutLegacyVerRow';
-      legacyEl.style.cssText = 'color:var(--gold, #f5cb5c);font-size:0.85em;font-weight:normal;margin-top:2px;';
+      legacyEl.style.cssText = 'color:var(--gold, #f5cb5c);font-size:0.7em;font-weight:normal;margin-top:2px;';
       target.insertAdjacentElement('afterend', legacyEl);
     }
     if (legacyEl.textContent !== '(GoldWeb 1.0)') legacyEl.textContent = '(GoldWeb 1.0)';
