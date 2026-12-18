@@ -157,15 +157,40 @@ async function forwardCurrent() {
   window.openMessage = async function() {
     const res = await origOpenMsg.apply(this, arguments);
     const tb = document.querySelector('#readView .toolbar');
-    if (tb && !document.getElementById('btnReadForward')) {
-      const btn = Object.assign(document.createElement('button'), {
-        id: 'btnReadForward', type: 'button', textContent: 'Переслать', onclick: forwardCurrent
-      });
-      const rep = [...tb.querySelectorAll('button')].find(b => /ответить/i.test(b.textContent));
-      rep && rep.nextSibling ? tb.insertBefore(btn, rep.nextSibling) : tb.appendChild(btn);
+    if (tb) {
+      if (!document.getElementById('btnReadForward')) {
+        const btn = Object.assign(document.createElement('button'), {
+          id: 'btnReadForward', type: 'button', textContent: 'Переслать', onclick: forwardCurrent
+        });
+        const rep = [...tb.querySelectorAll('button')].find(b => /ответить/i.test(b.textContent));
+        rep && rep.nextSibling ? tb.insertBefore(btn, rep.nextSibling) : tb.appendChild(btn);
+      }
+      if (!document.getElementById('btnReadNewMsg')) {
+        const newBtn = Object.assign(document.createElement('button'), {
+          id: 'btnReadNewMsg',
+          type: 'button',
+          textContent: 'Новое',
+          onclick: () => {
+            if (typeof currentArea !== 'undefined' && currentArea && !currentArea.is_virtual && !currentArea.is_drafts) {
+              if (currentArea.can_write === false) {
+                if (typeof showToast === 'function') showToast('Эха ' + currentArea.name + ' только для чтения [RO]', true);
+                return;
+              }
+              openComposer('echo', null);
+              const toInp = document.getElementById('compToName');
+              if (toInp) toInp.value = 'All';
+            } else {
+              openComposer('netmail', null);
+            }
+          }
+        });
+        const fwd = document.getElementById('btnReadForward');
+        fwd && fwd.nextSibling ? tb.insertBefore(newBtn, fwd.nextSibling) : tb.appendChild(newBtn);
+      }
     }
     return res;
   };
+
   const origOpenComp = window.openComposer;
   window.openComposer = function() {
     document.getElementById('fwdTargetSwitchBar')?.classList.add('hidden');

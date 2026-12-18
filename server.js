@@ -474,7 +474,7 @@ app.post('/api/login', async (req, res) => {
       ftn_name: u.ftn_name,
       origin: u.origin,
       post_ftn_address: u.post_ftn_address || '',
-      nm_read_ids: JSON.parse(u.nm_read_ids || '[]'),
+      nm_read_ids: getUserNmReadIds(u), // nm_read_ids: JSON.parse(u.nm_read_ids || '[]'), // до 18.12
       is_admin: u.is_admin, is_demo: Boolean(u.is_demo), mod_areas: JSON.parse(u.mod_areas || '[]'), ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]')
     };
     sessions.set(token, userPayload); saveSessions();
@@ -496,7 +496,7 @@ app.get('/api/me', authMiddleware, async (req, res) => {
         post_ftn_address: u.post_ftn_address || '',
         is_admin: u.is_admin,
         is_demo: Boolean(u.is_demo),
-	nm_read_ids: JSON.parse(u.nm_read_ids || '[]'),
+	nm_read_ids: getUserNmReadIds(u), // nm_read_ids: JSON.parse(u.nm_read_ids || '[]'), // до 18.12
         mod_areas: JSON.parse(u.mod_areas || '[]'),
         ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]'),
         settings_json: u.settings_json || {}
@@ -1189,33 +1189,6 @@ app.post('/api/brand', authMiddleware, async (req, res) => {
   }
 });
 // конец endpoints
-
-async function flushPendingLastreadsToJnode() {
-  try {
-    const now = Date.now();
-    const q = await pool.query(
-      "SELECT lr.user_id, lr.echoarea_id, lr.pending_jnode_id, " +
-      "COALESCE(NULLIF(u.post_ftn_address, ''), u.ftn_address) AS post_addr " +
-      "FROM goldweb_lastread lr JOIN goldweb_users u ON u.id = lr.user_id " +
-      "WHERE lr.pending_jnode_id > 0 AND lr.pending_jnode_at > 0 AND lr.pending_jnode_at <= $1",
-      [now]
-    );
-    for (const row of q.rows) {
-      if (row.post_addr && row.post_addr !== NODE_ADDR) {
-        await pool.query(
-          "DELETE FROM echomailawait WHERE link_id IN (SELECT id FROM links WHERE ftn_address = $1) " +
-          "AND echomail_id IN (SELECT id FROM echomail WHERE echoarea_id = $2 AND id <= $3)",
-          [row.post_addr, row.echoarea_id, row.pending_jnode_id]
-        );
-      }
-      await pool.query(
-        "UPDATE goldweb_lastread SET pending_jnode_id = 0, pending_jnode_at = 0 WHERE user_id = $1 AND echoarea_id = $2",
-        [row.user_id, row.echoarea_id]
-      );
-    }
-  } catch (e) {}
-}
-setInterval(flushPendingLastreadsToJnode, 30000);
 
 const PORT = parseInt(process.env.PORT || '3085', 10);
 const HOST = process.env.HOST || '127.0.0.1';

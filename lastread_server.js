@@ -1,6 +1,6 @@
 // Copyright (c) 2023-2026 Oleg Nazaroff 2:50/700
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Изолированный серверный модуль управления ластридами (Часть 1/3)
+// Изолированный серверный модуль управления ластридами
 
 function safeParseIntArray(raw) {
   if (Array.isArray(raw)) return raw.map(Number).filter(n => Number.isFinite(n) && n !== 0);
@@ -87,6 +87,7 @@ function registerLastReadRoutes(app, deps) {
     } catch (e) {}
     return flushedCount;
   }
+
   // 1. Получение списка эх с точным подсчётом непрочитанных (last_id + unread_ids)
   app.get('/api/areas', authMiddleware, async (req, res) => {
     try {
@@ -146,7 +147,7 @@ function registerLastReadRoutes(app, deps) {
 
       let cleanUnread = [];
       if (hasUnreadArr) {
-        cleanUnread = [...new Set(safeParseIntArray(req.body.unread_ids))].slice(-500);
+        cleanUnread = [...new Set(safeParseIntArray(req.body.unread_ids))].slice(-5000);
       }
 
       const cfgQ = await pool.query("SELECT value FROM goldweb_config WHERE key = 'jnode_sync_delay_sec'");
@@ -158,11 +159,11 @@ function registerLastReadRoutes(app, deps) {
           'INSERT INTO goldweb_lastread (user_id, echoarea_id, last_id, unread_ids, pending_jnode_id, pending_jnode_at) ' +
           'VALUES ($1, $2, $3, $4, $3, $5) ' +
           'ON CONFLICT (user_id, echoarea_id) DO UPDATE SET ' +
-          'last_id = CASE WHEN $6 THEN EXCLUDED.last_id ELSE GREATEST(goldweb_lastread.last_id, EXCLUDED.last_id) END, ' +
+          'last_id = EXCLUDED.last_id, ' +
           'unread_ids = EXCLUDED.unread_ids, ' +
-          'pending_jnode_id = CASE WHEN $6 THEN EXCLUDED.last_id ELSE GREATEST(goldweb_lastread.pending_jnode_id, EXCLUDED.last_id) END, ' +
+          'pending_jnode_id = EXCLUDED.last_id, ' +
           'pending_jnode_at = $5',
-          [req.user.id, areaId, lastId, JSON.stringify(cleanUnread), flushAt, forceReset]
+          [req.user.id, areaId, lastId, JSON.stringify(cleanUnread), flushAt]
         );
       } else {
         await pool.query(

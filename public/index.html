@@ -196,7 +196,7 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
     </div>
   </div>
   <div id="loginView" class="card">
-    <h3 id="loginBrandTitle">Вход в FidoCat FTN</h3>
+    <h3 id="loginBrandTitle">Вход в <span class="js-brand-name">FidoCat</span> FTN</h3>
     <input id="loginUser" placeholder="Логин" autocomplete="username" onkeydown="if(event.key==='Enter')doLogin()" />
     <input id="loginPass" type="password" placeholder="Пароль" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()" />
     <button class="primary" style="width:100%;" onclick="doLogin()">Войти</button>
@@ -292,7 +292,7 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
           <span>Памятка для веб-пойнтов</span>
         </div>
         <div id="afMemoBody" class="hidden" style="margin-top:8px;">
-          • Читать все эхи на узле через FidoCat можно сразу, но <b>подписка (<code>+ИМЯ.ЭХИ</code>) нужна, чтобы тоссер jNode разрешал вам писать в эту эху</b>.<br/>
+          • Читать все эхи на узле через <span class="js-brand-name">FidoCat</span> можно сразу, но <b>подписка (<code>+ИМЯ.ЭХИ</code>) нужна, чтобы тоссер jNode разрешал вам писать в эту эху</b>.<br/>
           • Пока вы работаете только через браузер, держите включённым <b>Web-режим</b> ниже (<code>nooutbound=true</code> в <code>linkoptions</code> PostgreSQL), чтобы узел не копил невостребованные пакеты в <code>echomailawait</code>.
         </div>
       </div>
@@ -492,7 +492,7 @@ body, button, input, textarea, select { font-family: var(--gw-font, monospace) !
 </div>
 <div id="helpView" class="hidden">
       <div class="card" style="line-height:1.55;">
-        <h3 style="color:var(--gold);margin-top:0;">Справка по управлению GoldWeb</h3>
+        <h3 style="color:var(--gold);margin-top:0;">Справка по управлению <span class="js-brand-name">FidoCat</span></h3>
         <div id="helpContent"></div>
       </div>
     </div>

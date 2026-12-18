@@ -1,9 +1,7 @@
 // Copyright (c) 2023-2026 Oleg Nazaroff 2:50/700
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Цепочки (треды) включены по-умолчанию
-//if (typeof echoThreadMode !== 'undefined') echoThreadMode = localStorage.getItem('gw_thread_mode') !== '0';
-// или - отключены
+// Цепочки (треды) по-умолчанию отключены (0 - включены)
 if (typeof echoThreadMode !== 'undefined') echoThreadMode = localStorage.getItem('gw_thread_mode') === '1';
 
 const gwIsMob = () => window.innerWidth <= 900 || window.matchMedia('(pointer: coarse)').matches;
@@ -13,11 +11,19 @@ const gwIsVis = id => { const el = document.getElementById(id); return Boolean(e
 const GW_SERVICE_IDS = ['aboutView', 'helpView', 'faqView', 'profileView', 'areafixView', 'outboxView', 'usersView', 'searchView', 'scoringView'];
 
 window.syncGoldWebUiState = function() {
+  const wasCompose = document.body.classList.contains('gw-compose-full');
   const inCompose = gwIsMobTpl() && gwIsVis('composeView');
   document.body.classList.toggle('gw-compose-full', inCompose);
   document.getElementById('btnMobCompose')?.classList.toggle('gw-hide-in-compose', inCompose);
   document.getElementById('btnMobSaveSend')?.classList.toggle('hidden', !inCompose);
-  document.getElementById('btnMobDiscard')?.classList.toggle('hidden', !inCompose);
+  const dscBtn = document.getElementById('btnMobDiscard');
+  if (dscBtn) {
+    dscBtn.classList.toggle('hidden', !inCompose);
+    if (inCompose && !wasCompose) {
+      dscBtn.style.pointerEvents = 'none';
+      setTimeout(() => { dscBtn.style.pointerEvents = ''; }, 350);
+    }
+  }
 
   const main = document.querySelector('main'), rightPane = document.getElementById('splitRightPane');
   let activeServiceId = null;
@@ -110,7 +116,7 @@ window.toggleSettingsMenu = function() {
     if (rWrap && tb) {
       const act = gwIsMob() && document.body.classList.contains('split-h') && gwIsVis('readView');
       rWrap.classList.toggle('hidden', !act); rWrap.innerHTML = '';
-      if (act) [/ответить/i, /переслать/i, /повторить/i, /новым|непрочитан/i, /список/i, /пред/i, /след/i].forEach(rx => {
+      if (act) [/ответить/i, /переслать/i, /новое/i, /повторить/i, /новым|непрочитан/i, /список/i, /пред/i, /след/i].forEach(rx => {
         const b = [...tb.querySelectorAll('button')].find(x => rx.test(x.textContent) && !x.classList.contains('hidden'));
         if (b) { const c = Object.assign(document.createElement('button'), { type: 'button', textContent: b.textContent.replace(/^[←→\s]+|[←→\s]+$/g, '').trim(), onclick: e => { e.stopPropagation(); closeSettingsMenu(); b.click(); } }); c.style.cssText = 'text-align:left;width:100%;margin:0;color:var(--cyan);'; rWrap.appendChild(c); }
       });
@@ -170,7 +176,15 @@ function gwFormatListAndActive() {
   const idx = typeof currentMsgIdx === 'number' ? currentMsgIdx : -1;
   if (idx >= 0 && (document.body.classList.contains('split-h') || document.body.classList.contains('split-v'))) {
     const ar = document.querySelector(((typeof currentArea !== 'undefined' && currentArea) ? '#msgsList' : '#netmailList') + ' .msg-row[onclick*="openMessage(' + idx + ',"]');
-    if (ar) { ar.classList.add('gw-active-msg'); ar.style.setProperty('background', '#888888', 'important'); ar.style.setProperty('color', '#000000', 'important'); ar.querySelectorAll('*').forEach(c => c.style.setProperty('color', '#000000', 'important')); ar.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    if (ar) {
+      ar.classList.add('gw-active-msg');
+      ar.style.setProperty('background', '#888888', 'important');
+      ar.style.setProperty('color', '#000000', 'important');
+      ar.querySelectorAll('*').forEach(c => c.style.setProperty('color', '#000000', 'important'));
+      if (!window._gwSkipScrollIntoView) {
+//        ar.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // до 18.12
+      }
+    }
   }
 }
 
@@ -238,7 +252,8 @@ const _oCC = window.cancelCompose; window.cancelCompose = async function() { con
 const _oSM = window.submitMessage; window.submitMessage = async function() { const r = _oSM ? await _oSM.apply(this, arguments) : undefined; window.syncGoldWebUiState(); return r; };
 
 window.gwDiscardComposeWithoutDraft = async function(e) {
-  if (e) e.stopPropagation();
+  if (e) { e.preventDefault(); e.stopPropagation(); }
+  if (!gwIsVis('composeView') || document.getElementById('gwDiscardModal')) return;
   const ok = await new Promise(res => {
     document.getElementById('gwDiscardModal')?.remove();
     const ov = Object.assign(document.createElement('div'), { id: 'gwDiscardModal', style: 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,0.75);display:flex;align-items:center;justify-content:center;padding:16px;' });
@@ -283,10 +298,103 @@ document.addEventListener('DOMContentLoaded', () => {
     brand.insertBefore(ar, brand.firstChild);
   }
 
+// поведение "конверта" в шапке
   if (hdr && sb) {
-    const env = Object.assign(document.createElement('button'), { id: 'btnMobCompose', type: 'button', innerHTML: '<svg viewBox="0 0 24 24" width="34" height="34" fill="none"><rect x="1.5" y="4" width="21" height="16" rx="2.5" fill="#ffffff" stroke="#000000" stroke-width="2.2"/><path d="M2.2 19.2 L9.5 12.2 M21.8 19.2 L14.5 12.2" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/><path d="M2.2 4.8 L10.7 12.8 Q12 14 13.3 12.8 L21.8 4.8" fill="#ffffff" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/></svg>', onclick: e => { e.stopPropagation(); if (gwIsVis('readView') && typeof replyCurrent === 'function') replyCurrent(); else if (typeof openComposer === 'function') openComposer(gwIsVis('areaMsgsView') && currentArea && !currentArea.is_virtual && currentArea.can_write !== false ? 'echo' : 'netmail', null); } });
+    const env = Object.assign(document.createElement('button'), {
+      id: 'btnMobCompose',
+      type: 'button',
+      innerHTML: '<svg viewBox="0 0 24 24" width="34" height="34" fill="none"><rect x="1.5" y="4" width="21" height="16" rx="2.5" fill="#ffffff" stroke="#000000" stroke-width="2.2"/><path d="M2.2 19.2 L9.5 12.2 M21.8 19.2 L14.5 12.2" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/><path d="M2.2 4.8 L10.7 12.8 Q12 14 13.3 12.8 L21.8 4.8" fill="#ffffff" stroke="#000000" stroke-width="2.2" stroke-linecap="round"/></svg>'
+    });
+    env.style.webkitUserSelect = 'none';
+    env.style.userSelect = 'none';
+    env.style.webkitTouchCallout = 'none';
+
+    const openNewInCurrentArea = () => {
+      const inRealEcho = typeof currentArea !== 'undefined' && currentArea && !currentArea.is_virtual && !currentArea.is_drafts;
+      if (inRealEcho) {
+        if (currentArea.can_write === false) {
+          if (typeof showToast === 'function') showToast('Эха ' + currentArea.name + ' только для чтения [RO]', true);
+          return;
+        }
+        if (typeof openComposer === 'function') {
+          openComposer('echo', null);
+          const toInp = document.getElementById('compToName');
+          if (toInp) toInp.value = 'All';
+        }
+      } else if (typeof openComposer === 'function') {
+        openComposer('netmail', null);
+      }
+    };
+
+// short tap
+    const handleShortComposeTap = () => {
+      // Если открыто конкретное сообщение на чтение — короткий тап отвечает на него
+      if (gwIsVis('readView') && typeof replyCurrent === 'function') {
+        replyCurrent();
+        return;
+      }
+      // Если мы в списке сообщений эхи (или в списке эх) — короткий тап создаёт новое сообщение
+      openNewInCurrentArea();
+    };
+// END short tap
+
+// long tap
+    const handleLongComposeTap = () => {
+      const inRealEcho = typeof currentArea !== 'undefined' && currentArea && !currentArea.is_virtual && !currentArea.is_drafts && (gwIsVis('readView') || gwIsVis('areaMsgsView'));
+      if (inRealEcho) {
+        if (navigator.vibrate) navigator.vibrate(30);
+        openNewInCurrentArea();
+      } else {
+        handleShortComposeTap();
+      }
+    };
+
+    let lpTimer = null;
+    let lpFired = false;
+
+    env.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      lpFired = false;
+      lpTimer = setTimeout(() => {
+        lpFired = true;
+        handleLongComposeTap();
+      }, 480);
+    });
+
+    env.addEventListener('pointerup', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+      if (!lpFired) handleShortComposeTap();
+    });
+
+    env.addEventListener('pointercancel', () => {
+      if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    });
+
+    env.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    env.addEventListener('contextmenu', e => e.preventDefault());
+// END long tap
+// END поведение "конверта" в шапке
+
+// создание кнопки Discard
     const sav = Object.assign(document.createElement('button'), { id: 'btnMobSaveSend', type: 'button', className: 'hidden', innerHTML: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>', onclick: e => { e.stopPropagation(); if (typeof submitMessage === 'function') submitMessage(); } });
-    const dsc = Object.assign(document.createElement('button'), { id: 'btnMobDiscard', type: 'button', className: 'hidden', innerHTML: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>', onclick: window.gwDiscardComposeWithoutDraft });
+    const dsc = Object.assign(document.createElement('button'), {
+      id: 'btnMobDiscard',
+      type: 'button',
+      className: 'hidden',
+      innerHTML: '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+      onclick: e => {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        if (gwIsVis('composeView')) window.gwDiscardComposeWithoutDraft(e);
+      }
+    });
+
     sb.parentNode.insertBefore(env, sb); sb.parentNode.insertBefore(sav, sb); sb.parentNode.insertBefore(dsc, sb);
     sb.onclick = e => { e.stopPropagation(); if (typeof openSearchView === 'function') openSearchView(); };
   }
@@ -518,6 +626,7 @@ if (typeof _origResumeDraft === 'function') {
 
 const _origDiscard = window.gwDiscardComposeWithoutDraft;
 window.gwDiscardComposeWithoutDraft = async function(e) {
+  if (!gwIsVis('composeView') || document.getElementById('gwDiscardModal')) return;
   const targetDraftId = window.gwResumedDraftId || (typeof activeDraftId !== 'undefined' ? activeDraftId : null);
   const wasInDrafts = typeof currentArea !== 'undefined' && currentArea && currentArea.is_drafts;
   if (typeof _origDiscard === 'function') await _origDiscard.apply(this, arguments);

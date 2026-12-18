@@ -789,24 +789,38 @@ async function backgroundPoll() {
       }
     }
 
+// защита старых подгруженных сообщений от backgroundPoll
     if (currentArea && !currentArea.is_virtual && !currentArea.is_drafts && Number.isFinite(Number(currentArea.id))) {
       const aid = Number(currentArea.id);
       const freshMsgs = await api("/api/areas/" + aid + "/messages?limit=150");
       if (Array.isArray(freshMsgs)) {
         await idbPutAll("messages", freshMsgs);
         if (currentArea && Number(currentArea.id) === aid) {
-          const merged = await mergePending(aid, freshMsgs);
+          const freshIds = new Set(freshMsgs.map(m => Number(m.id)));
+          const olderLoaded = (currentMsgs || []).filter(m => !m.is_pending && Number(m.id) > 0 && !freshIds.has(Number(m.id)));
+          const combinedBase = [...olderLoaded, ...freshMsgs].sort((a, b) => Number(a.id) - Number(b.id));
+
+          const merged = await mergePending(aid, combinedBase);
           const prevSig = (currentMsgs || []).map(m => String(m.id) + ":" + (m.is_pending ? 1 : 0)).join(",");
           const nextSig = merged.map(m => String(m.id) + ":" + (m.is_pending ? 1 : 0)).join(",");
           if (prevSig !== nextSig) {
+            const scroller = (document.body.classList.contains("split-v") || document.body.classList.contains("split-h"))
+              ? document.getElementById("splitLeftPane")
+              : document.querySelector("main");
+            const prevScrollTop = scroller ? scroller.scrollTop : 0;
+
+            window._gwSkipScrollIntoView = true;
             currentMsgs = merged;
             updateOfflineCacheBadge("echo", aid);
             if (!document.getElementById("areaMsgsView").classList.contains("hidden") && !echoSelectMode) {
               renderAreaMsgs();
+              if (scroller && prevScrollTop > 0) scroller.scrollTop = prevScrollTop;
             }
+            window._gwSkipScrollIntoView = false;
           }
         }
       }
+
 // при обновлении currentMsgs внутри backgroundPoll() (и при повторном рендере виртуальной папки) находим текущее открытое письмо по его уник.ID (msgid или id + area_name) и синхронизируем currentMsgIdx - чтобы синхрить находясь внутри виртуальной эхи "МНЕ"
     } else if (currentArea && currentArea.id === "crosspost" && !document.getElementById("areaMsgsView").classList.contains("hidden") && !echoSelectMode) {
       const folders = getCrosspostFolders();
@@ -843,20 +857,26 @@ async function backgroundPoll() {
         if (!document.getElementById("netmailView").classList.contains("hidden") && !nmSelectMode) renderNetmail();
       }
     }
+
 // проверка nm_read через /API/me
   const nmSyncAgo = Date.now() - Math.max(Number(window._gwLastNmSyncTs || 0), Number(window.lastReadWriteTs || 0));
-  if (nmSyncAgo > 6000) {
+  if (nmSyncAgo > 10000) {
     const meFresh = await api("/api/me");
     if (meFresh && meFresh.user && Array.isArray(meFresh.user.nm_read_ids)) {
       const uid = currentUser ? currentUser.id : 0;
       const lsKey = "gw_read_nm_" + uid;
-      const holdArr = [...(window.gwForcedUnreadHold || [])]
-        .filter(k => k.startsWith("nm:"))
-        .map(k => Number(k.slice(3)));
-      const mergedIds = meFresh.user.nm_read_ids.filter(id => !holdArr.includes(Number(id)));
-      const nextJson = JSON.stringify(mergedIds);
-      if (localStorage.getItem(lsKey) !== nextJson) {
-        localStorage.setItem(lsKey, nextJson);
+      const holdSet = new Set(
+        [...(window.gwForcedUnreadHold || [])]
+          .filter(k => k.startsWith("nm:"))
+          .map(k => Number(k.slice(3)))
+      );
+      const localSet = getReadNetmailSet();
+      const srvIds = meFresh.user.nm_read_ids.map(Number).filter(id => Number.isFinite(id) && id > 0 && !holdSet.has(id));
+      const srvSet = new Set(srvIds);
+
+      const isDiff = srvSet.size !== localSet.size || [...srvSet].some(id => !localSet.has(id));
+      if (isDiff) {
+        localStorage.setItem(lsKey, JSON.stringify([...srvSet].slice(-500)));
         updateNetmailBadge(netmailMsgs);
         if (!document.getElementById("areasView").classList.contains("hidden")) renderAreas();
         if (!document.getElementById("netmailView").classList.contains("hidden") && !nmSelectMode) renderNetmail();
@@ -864,6 +884,7 @@ async function backgroundPoll() {
     }
   }
 // конец проверки nm_read
+
   } catch (e) {
   } finally {
     isBgPolling = false;
@@ -942,9 +963,30 @@ async function enterApp() {
   if (appIsOnline) {
     api('/api/me').then(meFresh => {
       if (meFresh && meFresh.user) {
+        const uid = meFresh.user.id || 0;
+        const holdSet = new Set(
+          [...(window.gwForcedUnreadHold || [])]
+            .filter(k => k.startsWith('nm:'))
+            .map(k => Number(k.slice(3)))
+        );
+        const locIds = [...getReadNetmailSet()].map(Number).filter(id => Number.isFinite(id) && id > 0 && !holdSet.has(id));
+        const srvIds = (Array.isArray(meFresh.user.nm_read_ids) ? meFresh.user.nm_read_ids : [])
+          .map(Number)
+          .filter(id => Number.isFinite(id) && id > 0 && !holdSet.has(id));
+        const mergedNmRead = [...new Set([...srvIds, ...locIds])].slice(-500);
+        localStorage.setItem('gw_read_nm_' + uid, JSON.stringify(mergedNmRead));
+
+        const srvSet = new Set(srvIds);
+        if (mergedNmRead.length !== srvSet.size || mergedNmRead.some(id => !srvSet.has(id))) {
+          syncNetmailReadToServer(mergedNmRead);
+        }
+
         currentUser = meFresh.user;
         localStorage.setItem('gw_user', JSON.stringify(currentUser));
         applyServerProfileSettings(currentUser);
+        updateNetmailBadge(netmailMsgs);
+        if (!document.getElementById('areasView').classList.contains('hidden')) renderAreas();
+        if (!document.getElementById('netmailView').classList.contains('hidden') && !nmSelectMode) renderNetmail();
       }
     }).catch(() => {});
 
@@ -1431,6 +1473,7 @@ async function openArea(areaId) {
   if (areaId === 'drafts') return openDraftsArea();
   if (areaId === 'starred') return openStarredArea();
   const numId = Number(areaId);
+  noMoreOlderMsgsForArea = null; // сброс флага
   currentArea = areas.find(a => Number(a.id) === numId) || { id: numId, name: 'Эха #' + numId, last_read_id: 0 };
   expandedEchoThreads.clear();
   echoSelectMode = false;
@@ -1467,17 +1510,37 @@ async function openArea(areaId) {
   } catch (e) {}
 
   try {
-
     const fresh = await api("/api/areas/" + numId + "/messages?limit=150");
-      await idbPutAll("messages", fresh);
-      if (currentArea && Number(currentArea.id) === numId) {
-        currentArea._loading = false;
-        currentMsgs = await mergePending(numId, fresh);
+    await idbPutAll("messages", fresh);
+    if (currentArea && Number(currentArea.id) === numId) {
+      currentArea._loading = false;
+      const hadMsgsBefore = currentMsgs.length > 0;
+      const prevOpenMsgId = (hadMsgsBefore && currentMsgIdx >= 0 && currentMsgs[currentMsgIdx])
+        ? Number(currentMsgs[currentMsgIdx].id)
+        : 0;
+
+      // Объединяем свежие 150 с уже загруженной из кэша историей (чтобы не терять 15 декабря!)
+      const freshIds = new Set(fresh.map(m => Number(m.id)));
+      const olderFromCache = (currentMsgs || []).filter(m => !m.is_pending && Number(m.id) > 0 && !freshIds.has(Number(m.id)));
+      const combined = [...olderFromCache, ...fresh].sort((a, b) => Number(a.id) - Number(b.id));
+
+      currentMsgs = await mergePending(numId, combined);
+
+      // Если письмо за 15 декабря уже было открыто из кэша — обновляем его индекс и НЕ перепрыгиваем на 17-18 декабря
+      if (prevOpenMsgId > 0) {
+        const keptIdx = currentMsgs.findIndex(m => Number(m.id) === prevOpenMsgId);
+        if (keptIdx >= 0) currentMsgIdx = keptIdx;
+        window._gwSkipScrollIntoView = true;
+        renderAreaMsgs();
+        window._gwSkipScrollIntoView = false;
+      } else {
         renderAreaMsgs();
         autoOpenLastReadInSplit();
-        updateOfflineCacheBadge('echo', numId);
       }
+      updateOfflineCacheBadge('echo', numId);
+    }
   } catch (e) {
+
     if (currentArea && Number(currentArea.id) === numId) currentArea._loading = false;
     if (!currentMsgs.length) {
       document.getElementById('msgsList').innerHTML = '<div style="padding:12px;color:var(--red);">Ошибка: ' + esc(e.message || String(e)) + '</div>';
@@ -1535,13 +1598,20 @@ function autoOpenLastReadInSplit(forceSource) {
   }
 
   if (targetIdx >= 0 && targetIdx < list.length) {
+    window._gwForceScrollToActive = true;
     openMessage(targetIdx, isNm ? 'netmail' : 'echo');
   }
 }
 
 function renderAreaMsgs() {
+  const scroller = (document.body.classList.contains('split-v') || document.body.classList.contains('split-h'))
+    ? document.getElementById('splitLeftPane')
+    : document.querySelector('main');
+  const savedScrollTop = scroller ? scroller.scrollTop : 0;
+
   document.querySelectorAll("#areaMsgsView button").forEach(b => { if (/цепочк/i.test(b.textContent)) b.style.display = "none"; });
   const list = document.getElementById('msgsList');
+
 if (!currentMsgs.length) {
   list.innerHTML = currentArea && currentArea._loading
     ? '<div style="padding:12px;color:var(--muted);">Загрузка сообщений...</div>'
@@ -1624,10 +1694,24 @@ if (!currentMsgs.length) {
       (isOpen ? inner.map(it => fmtMsg(it.m, it.idx, true)).join('') : '') + '</div>';
   }).filter(Boolean);
 
-  list.innerHTML = rendered.length ? rendered.join('') : '<div style="padding:12px;color:var(--muted);">Нет непрочитанных сообщений.</div>';
+    list.innerHTML = rendered.length ? rendered.join('') : '<div style="padding:12px;color:var(--muted);">Нет непрочитанных сообщений.</div>';
+
+  if (typeof currentMsgIdx === 'number' && currentMsgIdx >= 0 && (document.body.classList.contains('split-v') || document.body.classList.contains('split-h'))) {
+    const ar = list.querySelector('.msg-row[onclick*="openMessage(' + currentMsgIdx + ',"]');
+    if (ar) {
+      ar.classList.add('gw-active-msg');
+      ar.style.setProperty('background', '#888888', 'important');
+      ar.style.setProperty('color', '#000000', 'important');
+      ar.querySelectorAll('*').forEach(c => c.style.setProperty('color', '#000000', 'important'));
+    }
+  }
+  if (scroller && savedScrollTop > 0 && !window._gwForceScrollToActive) {
+    scroller.scrollTop = savedScrollTop;
+  }
 }
 
 function linkifyAndEmbedLine(rawLine, baseClass) {
+
   const line = String(rawLine || "");
   if (!line) return "<div" + (baseClass ? " class=\"" + baseClass + "\"" : "") + ">&nbsp;</div>";
   const urlRe = /((?:https?|ftps?|gopher|telnet):\/\/[^\s<>"'\]\)]+|\bwww\.[^\s<>"'\]\)]+)/gi;
@@ -1714,6 +1798,7 @@ async function openMessage(idx, source) {
         const aName = String(m.area_name || '').toUpperCase();
         targetArea = areas.find(a => (m.echoarea_id && Number(a.id) === Number(m.echoarea_id)) || String(a.name).toUpperCase() === aName) || null;
       }
+      
       if (targetArea && targetArea.id && m.id) {
         await window.FidoCatLastRead.advanceAreaReadState(targetArea.id, m.id, !isVirt ? currentMsgs : null);
         if (typeof renderAreaMsgs === 'function') renderAreaMsgs();
@@ -1722,9 +1807,39 @@ async function openMessage(idx, source) {
       }
     }
   }
+
+  if (document.body.classList.contains('split-v') || document.body.classList.contains('split-h')) {
+    const listEl = document.getElementById(currentArea ? 'msgsList' : 'netmailList');
+    if (listEl) {
+      listEl.querySelectorAll('.msg-row.gw-active-msg').forEach(el => {
+        el.classList.remove('gw-active-msg');
+        el.style.removeProperty('background');
+        el.style.removeProperty('color');
+        el.querySelectorAll('*').forEach(c => c.style.removeProperty('color'));
+      });
+      const ar = listEl.querySelector('.msg-row[onclick*="openMessage(' + idx + ',"]');
+      if (ar) {
+        ar.classList.add('gw-active-msg');
+        ar.style.setProperty('background', '#888888', 'important');
+        ar.style.setProperty('color', '#000000', 'important');
+        ar.querySelectorAll('*').forEach(c => c.style.setProperty('color', '#000000', 'important'));
+        if (window._gwForceScrollToActive) {
+          window._gwForceScrollToActive = false;
+          ar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+      }
+    }
+  }
 }
 
-function navMsg(d) { const n = currentMsgIdx + d; if (n >= 0 && n < currentMsgs.length) openMessage(n, currentArea ? 'echo' : 'netmail'); }
+function navMsg(d) {
+  const n = currentMsgIdx + d;
+  if (n >= 0 && n < currentMsgs.length) {
+    window._gwForceScrollToActive = true;
+    openMessage(n, currentArea ? 'echo' : 'netmail');
+  }
+}
+
 function backFromRead() {
   if (currentArea) {
     hideAllViews();
@@ -1996,12 +2111,8 @@ function applyServerProfileSettings(u) {
   if (s.stars_map && typeof s.stars_map === 'object') localStorage.setItem('gw_stars_' + uid, JSON.stringify(s.stars_map));
   if (typeof s.mob_tpl === 'string' && s.mob_tpl) { localStorage.setItem('gw_mob_tpl', s.mob_tpl); if (typeof applyMobTplSetting === 'function') applyMobTplSetting();
   if (Array.isArray(s.echo_masks)) localStorage.setItem('gw_echo_masks_' + uid, s.echo_masks.join(', '));
-//
-  if (Array.isArray(s.nm_read)) localStorage.setItem('gw_read_nm_' + uid, JSON.stringify(s.nm_read));
-//
  }
 }
-
 
 function renderCpFoldersIntoDom(folders) {
   const box = document.getElementById('cpFoldersContainer');
@@ -4167,8 +4278,8 @@ function openStarredArea() {
 // replace end keepLeftPanelVisible
 
   window.applyViewMode = function(mode) {
-    ensureSplitDom();
     if (mode && MODES.includes(mode)) { curMode = mode; localStorage.setItem("gw_view_mode", curMode); }
+    ensureSplitDom();
     document.body.classList.remove("split-v", "split-h");
     if (curMode !== "full") {
       document.body.classList.add(curMode);
@@ -4446,3 +4557,87 @@ document.addEventListener('DOMContentLoaded', () => {
   ['gw_preview_brand_name', 'gw_preview_brand_font', 'gw_preview_brand_gold', 'gw_preview_brand_size'].forEach(k => localStorage.removeItem(k));
   syncActiveBrandFromServer();
 });
+
+
+// обработчик бесконечной прокрутки вниз для загрузки старых сообщений
+let isLoadingOlderMsgs = false;
+let noMoreOlderMsgsForArea = null;
+
+async function loadOlderEchoMessages() {
+  if (isLoadingOlderMsgs || !currentArea || currentArea.is_virtual || currentArea.is_drafts) return;
+  const aid = Number(currentArea.id);
+  if (!aid || noMoreOlderMsgsForArea === aid) return;
+
+  const realMsgs = (currentMsgs || []).filter(m => !m.is_pending && Number(m.id) > 0);
+  if (!realMsgs.length) return;
+  const minId = Math.min(...realMsgs.map(m => Number(m.id)));
+  if (minId <= 1) { noMoreOlderMsgsForArea = aid; return; }
+
+  isLoadingOlderMsgs = true;
+  try {
+    let older = [];
+    if (typeof idbGetByArea === 'function') {
+      const cached = await idbGetByArea(aid);
+      older = cached.filter(m => Number(m.id) < minId).slice(-150);
+    }
+    if (older.length < 50 && appIsOnline) {
+      const fetched = await api('/api/areas/' + aid + '/messages?limit=150&before=' + minId);
+      if (Array.isArray(fetched) && fetched.length) {
+        await idbPutAll('messages', fetched);
+        older = fetched;
+      }
+    }
+
+    if (!older.length) {
+      noMoreOlderMsgsForArea = aid;
+      return;
+    }
+
+    const existingIds = new Set((currentMsgs || []).map(m => Number(m.id)));
+    const uniqueOlder = older.filter(m => !existingIds.has(Number(m.id)));
+    if (!uniqueOlder.length) {
+      noMoreOlderMsgsForArea = aid;
+      return;
+    }
+
+    const scroller = (document.body.classList.contains('split-v') || document.body.classList.contains('split-h'))
+      ? document.getElementById('splitLeftPane')
+      : document.querySelector('main');
+    const prevTop = scroller ? scroller.scrollTop : 0;
+    const prevHeight = scroller ? scroller.scrollHeight : 0;
+
+    window._gwSkipScrollIntoView = true;
+    currentMsgs = [...uniqueOlder, ...currentMsgs].sort((a, b) => Number(a.id) - Number(b.id));
+    renderAreaMsgs();
+    if (scroller) {
+      if (typeof globalSortDir !== 'undefined' && globalSortDir === 'asc') {
+        scroller.scrollTop = prevTop + (scroller.scrollHeight - prevHeight);
+      } else {
+        scroller.scrollTop = prevTop;
+      }
+    }
+    window._gwSkipScrollIntoView = false;
+
+  } catch (e) {
+  } finally {
+    isLoadingOlderMsgs = false;
+  }
+}
+
+(function bindInfiniteEchoScroll() {
+  const onAnyScroll = e => {
+    const el = e.target;
+    if (!el || el === document || !el.scrollHeight) return;
+    if (document.getElementById('areaMsgsView')?.classList.contains('hidden')) return;
+    // Если сортировка по убыванию (Спад) — старые сообщения внизу; если по возрастанию (Рост) — старые наверху
+    const isAsc = (typeof globalSortDir !== 'undefined' && globalSortDir === 'asc');
+    const nearEdge = isAsc
+      ? (el.scrollTop < 350)
+      : (el.scrollHeight - el.scrollTop - el.clientHeight < 450);
+    if (nearEdge) {
+      loadOlderEchoMessages();
+    }
+  };
+  document.addEventListener('scroll', onAnyScroll, { passive: true, capture: true });
+})();
+// END обработчик бесконечной прокрутки вниз для загрузки старых сообщений

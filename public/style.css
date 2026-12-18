@@ -501,14 +501,20 @@ body.split-v main, body.split-h main {
   height: calc(100vh - 84px) !important; height: calc(100dvh - 84px) !important;
   padding: 0 !important; margin: 0 !important; overflow: hidden !important;
 }
-body.split-v main { flex-direction: row !important; }
-body.split-h main { flex-direction: column !important; }
+body.split-v main { flex-direction: row !important; align-items: stretch !important; }
+body.split-h main { flex-direction: column !important; align-items: stretch !important; }
 body.split-v #splitLeftPane, body.split-h #splitLeftPane {
-  overflow-y: auto !important; padding: 8px !important; flex-shrink: 0;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  min-height: 0 !important;
+  max-height: 100% !important;
+  padding: 8px !important;
+  flex-shrink: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
-body.split-v #splitLeftPane { width: var(--split-size, 38%); height: 100%; }
-body.split-h #splitLeftPane { height: var(--split-size, 40%); width: 100%; }
-
+body.split-v #splitLeftPane { width: var(--split-size, 38%); height: 100% !important; }
+body.split-h #splitLeftPane { height: var(--split-size, 40%); width: 100% !important; }
 /* add switch Full-Vertical-Full layout on desktop */
 body.gw-desk-areas-full #splitResizer,
 body.gw-desk-areas-full #splitRightPane { display: none !important; }
@@ -1525,5 +1531,62 @@ header .brand #gwMobBrandArrowSvg {
   }
   body:not(.mob-tpl-default) header .brand #gwMobBrandArrowSvg:not(.gw-hide-root-arrow) {
     display: inline-flex !important;
+  }
+}
+
+/* Стандартная высота строк виртуальных эх (Нетмейл...Черновики) в горизонтальной раскладке на мобильном */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default).split-h #splitLeftPane #areasList > .area-row:not(:has(.area-desc)),
+  body:not(.mob-tpl-default).split-h.split-mode-2 #splitLeftPane #areasList > .area-row:not(:has(.area-desc)) {
+    padding-top: 7px !important;
+    padding-bottom: 7px !important;
+    line-height: 1.45 !important;
+    margin-bottom: 0 !important;
+    border-bottom: 1px solid var(--border) !important;
+  }
+  body:not(.mob-tpl-default).mob-tpl-compact.split-h #splitLeftPane #areasList > .area-row:not(:has(.area-desc)),
+  body:not(.mob-tpl-default).mob-tpl-compact.split-h.split-mode-2 #splitLeftPane #areasList > .area-row:not(:has(.area-desc)) {
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+  }
+  body:not(.mob-tpl-default).split-h #splitLeftPane #areasList > .area-row:not(:has(.area-desc)) .area-name,
+  body:not(.mob-tpl-default).split-h.split-mode-2 #splitLeftPane #areasList > .area-row:not(:has(.area-desc)) .area-name {
+    font-size: var(--gw-size) !important;
+    line-height: 1.45 !important;
+  }
+}
+
+/* Убираем зазор между шапкой и строкой Нетмейл в полной раскладке на мобильном */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default).gw-mob-areas-full main,
+  body:not(.mob-tpl-default).gw-mob-areas-full #splitLeftPane,
+  body:not(.mob-tpl-default).gw-mob-areas-full #areasView,
+  body:not(.mob-tpl-default).gw-mob-areas-full #areasView .card {
+    padding-top: 0 !important;
+    margin-top: 0 !important;
+  }
+}
+
+/* Единый вид списка эх в полной и горизонтальной раскладках на мобильном */
+@media (max-width: 900px) and (pointer: coarse), (orientation: landscape) and (max-height: 520px) and (pointer: coarse) {
+  body:not(.mob-tpl-default).gw-mob-areas-full #splitLeftPane #areasList > .area-row:has(.area-desc) {
+    font-size: 20px !important;
+    line-height: 1.05 !important;
+    margin-bottom: 5px !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+    border-bottom: none !important;
+  }
+  body:not(.mob-tpl-default).gw-mob-areas-full #splitLeftPane #areasList > .area-row:has(.area-desc) .area-name {
+    font-size: 20px !important;
+    line-height: 1.05 !important;
+  }
+  body:not(.mob-tpl-default).gw-mob-areas-full #splitLeftPane #areasList > .area-row:has(.area-desc) .area-desc {
+    font-size: 16px !important;
+    line-height: 1.05 !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
   }
 }

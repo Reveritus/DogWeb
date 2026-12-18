@@ -84,7 +84,7 @@
       : (currentArea && Number(currentArea.id) === Number(areaId) ? Number(currentArea.last_read_id || 0) : 0);
 
     if (!skipSync && typeof appIsOnline !== 'undefined' && appIsOnline && typeof token !== 'undefined' && token && Number(areaId) > 0) {
-      const syncArr = [...[...pos], ...[...getAreaEarlyReadSet(areaId)].map(id => -id)].slice(-500);
+      const syncArr = [...[...pos], ...[...getAreaEarlyReadSet(areaId)].map(id => -id)].slice(-5000);
       markWrite();
       api('/api/areas/' + areaId + '/read', {
         method: 'POST',
@@ -222,7 +222,7 @@
 
     try { localStorage.setItem('gw_areas_cache_' + uid(), JSON.stringify(areas)); } catch (e) {}
 
-    const syncArr = [...[...fSet], ...[...earlySet].map(id => -id)].slice(-500);
+    const syncArr = [...[...fSet], ...[...earlySet].map(id => -id)].slice(-5000);
     if (appIsOnline && changed) {
       markWrite();
       api('/api/areas/' + aId + '/read', {
@@ -424,8 +424,8 @@
 
       const localA = areas.find(a => Number(a.id) === aId);
       const srvLr = Number(sa.last_read_id || 0);
-      const locLr = localA ? Number(localA.last_read_id || 0) : 0;
-      const finalLr = Math.max(srvLr, locLr);
+//      const locLr = localA ? Number(localA.last_read_id || 0) : 0; // до 18.12
+      const finalLr = srvLr; // const finalLr = Math.max(srvLr, locLr); // до 18.12
 
       if (Array.isArray(sa.unread_ids)) {
         const pos = new Set();
@@ -457,8 +457,8 @@
         }
       }
 
-      if (currentArea && !currentArea.is_virtual && Number(currentArea.id) === aId) {
-        currentArea.last_read_id = Math.max(Number(currentArea.last_read_id || 0), finalLr);
+       if (currentArea && !currentArea.is_virtual && Number(currentArea.id) === aId) {
+      currentArea.last_read_id = finalLr; // currentArea.last_read_id = Math.max(Number(currentArea.last_read_id || 0), finalLr); // до 18.12
       }
     }
 
