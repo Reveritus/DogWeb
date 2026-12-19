@@ -10,3 +10,4 @@ part_*
 .build_state.json
 public/*.apk
 public/fonts/*.ttf
+.build_state.json
