@@ -3736,6 +3736,11 @@ document.addEventListener('keydown', e => {
 
 
 (function initZonedSwipesAndBackNav() {
+  if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+    return;
+  }
+
+
   let sx = 0, sy = 0, startTarget = null;
   const EDGE_PX = 16;
 

@@ -8,3 +8,5 @@ part_*
 *.sh
 *.py
 .build_state.json
+public/*.apk
+public/fonts/*.ttf

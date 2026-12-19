@@ -124,18 +124,25 @@ function gwPlaceSubmenu(sub, btn) {
   if (!sub || !sm || sub.classList.contains('hidden')) return;
   if (sub.parentElement !== document.body) document.body.appendChild(sub);
   sub.classList.add('gw-portal-sub');
-  const mr = sm.getBoundingClientRect(), br = (btn || sm).getBoundingClientRect();
-  const subW = sub.offsetWidth || 165, subH = sub.offsetHeight || 130;
-  sub.style.setProperty('right', Math.min(window.innerWidth - subW - 6, Math.max(6, Math.round(window.innerWidth - mr.left - 1))) + 'px', 'important');
-  const minTop = Math.max(8, Math.round(mr.top));
-  if ((br.top < window.innerHeight * 0.45) || ((br.bottom - subH) < minTop)) {
-    sub.style.setProperty('top', Math.min(window.innerHeight - subH - 8, Math.max(minTop, Math.round(br.top))) + 'px', 'important');
-    sub.style.setProperty('bottom', 'auto', 'important');
-  } else {
-    sub.style.setProperty('bottom', Math.max(8, Math.round(window.innerHeight - br.bottom)) + 'px', 'important');
-    sub.style.setProperty('top', 'auto', 'important');
-  }
+  const mr = sm.getBoundingClientRect();
+  const br = (btn || sm).getBoundingClientRect();
+  const subW = Math.max(sub.offsetWidth, 165);
+  const subH = Math.max(sub.offsetHeight, 130);
+
+  // Если слева от меню хватает места — ставим слева, иначе прижимаем к левому краю с отступом 8px
+  const leftPos = (mr.left - subW - 4 >= 8) ? (mr.left - subW - 4) : 8;
+  sub.style.setProperty('left', Math.round(leftPos) + 'px', 'important');
+  sub.style.setProperty('right', 'auto', 'important');
+
+  const topPos = Math.min(window.innerHeight - subH - 8, Math.max(48, Math.round(br.top || mr.top)));
+  sub.style.setProperty('top', topPos + 'px', 'important');
+  sub.style.setProperty('bottom', 'auto', 'important');
 }
+//  } else {
+//    sub.style.setProperty('bottom', Math.max(8, Math.round(window.innerHeight - br.bottom)) + 'px', 'important');
+//    sub.style.setProperty('top', 'auto', 'important');
+//  }
+//}
 
 const _origToggleMenu = window.toggleSettingsMenu;
 window.toggleSettingsMenu = function() {
