@@ -54,15 +54,56 @@ window.syncGoldWebUiState = function() {
 
   const areaEl = document.getElementById('gwMobBrandArea'), arrowEl = document.getElementById('gwMobBrandArrowSvg');
   let lbl = '';
+  let statusBadgeHtml = '';
+  const fmtAreaBadge = aObj => {
+    if (!aObj || aObj.is_virtual || aObj.is_drafts) return '';
+    return aObj.can_write === false
+      ? ' <span style="color:var(--red, #ff6b6b);font-weight:normal;">[RO]</span>'
+      : ' <span style="color:var(--green, #4caf50);font-weight:normal;">[RW]</span>';
+  };
   if (gwIsMobTpl()) {
     const map = { aboutView: 'О программе', helpView: 'Помощь', faqView: 'FAQ', profileView: 'Профиль', areafixView: 'Подписка', searchView: 'Поиск' };
+    const openMsg = (gwIsVis('readView') && typeof currentMsgs !== 'undefined' && Array.isArray(currentMsgs) && typeof currentMsgIdx === 'number')
+      ? currentMsgs[currentMsgIdx]
+      : null;
     if (activeServiceId && map[activeServiceId]) lbl = map[activeServiceId];
     else if (inAreasRoot) lbl = 'Все эхи';
     else if (gwIsVis('netmailView') || (inCompose && typeof composeMode !== 'undefined' && composeMode === 'netmail')) lbl = 'NETMAIL';
-    else if (typeof currentArea !== 'undefined' && currentArea?.name) lbl = currentArea.name;
-    else if (gwIsVis('readView')) lbl = 'NETMAIL';
+    else if (openMsg && (openMsg.area_name || (typeof currentArea !== 'undefined' && currentArea?.is_virtual))) {
+      let rObj = null;
+      if (typeof areas !== 'undefined' && Array.isArray(areas)) {
+        if (openMsg.echoarea_id && Number(openMsg.echoarea_id) > 0) {
+          rObj = areas.find(a => Number(a.id) === Number(openMsg.echoarea_id)) || null;
+        }
+        if (!rObj && openMsg.area_name && !String(openMsg.area_name).startsWith('#')) {
+          rObj = areas.find(a => String(a.name).toUpperCase() === String(openMsg.area_name).toUpperCase()) || null;
+        }
+      }
+      let rName = rObj ? rObj.name : (openMsg.area_name || '');
+      if (!rName || String(rName).startsWith('#')) {
+        if (openMsg.mode === 'netmail' || openMsg._src === 'netmail') rName = 'NETMAIL';
+        else {
+          const am = String(openMsg.message || openMsg.text || '').match(/^AREA:\s*([^\r\n]+)/im);
+          if (am) rName = am[1].trim();
+        }
+      }
+      if (!rObj && rName && typeof areas !== 'undefined' && Array.isArray(areas)) {
+        rObj = areas.find(a => String(a.name).toUpperCase() === String(rName).toUpperCase()) || null;
+      }
+      lbl = rName || currentArea?.name || '';
+      statusBadgeHtml = fmtAreaBadge(rObj);
+    } else if (typeof currentArea !== 'undefined' && currentArea?.name) {
+      lbl = currentArea.name;
+      const aObj = (!currentArea.is_virtual && !currentArea.is_drafts && typeof areas !== 'undefined' && Array.isArray(areas))
+        ? (areas.find(a => Number(a.id) === Number(currentArea.id)) || currentArea)
+        : null;
+      statusBadgeHtml = fmtAreaBadge(aObj);
+    } else if (gwIsVis('readView')) lbl = 'NETMAIL';
   }
-  if (areaEl) { areaEl.textContent = lbl; areaEl.classList.toggle('hidden', !lbl); }
+  if (areaEl) {
+    areaEl.innerHTML = lbl ? (esc(lbl) + statusBadgeHtml) : '';
+    areaEl.classList.toggle('hidden', !lbl);
+  }
   if (arrowEl) arrowEl.classList.toggle('gw-hide-root-arrow', inAreasRoot || !lbl);
 };
 
@@ -405,16 +446,47 @@ document.addEventListener('DOMContentLoaded', () => {
     if (gwIsVis('areaMsgsView') || gwIsVis('netmailView')) { document.getElementById('areaMsgsView')?.classList.add('hidden'); document.getElementById('netmailView')?.classList.add('hidden'); document.getElementById('areasView')?.classList.remove('hidden'); window.syncGoldWebUiState(); return; }
     if (typeof switchTab === 'function') switchTab('areas');
   }, true);
-  let gwSwipeX = 0, gwSwipeY = 0, gwSwiping = false;
-  document.addEventListener('touchstart', e => { if (gwIsMobSplit() && e.touches.length === 1 && e.target?.closest?.('#readView')) { gwSwiping = true; gwSwipeX = e.touches[0].clientX; gwSwipeY = e.touches[0].clientY; } else gwSwiping = false; }, { passive: true, capture: true });
+  
+  let gwSwipeX = 0, gwSwipeY = 0, gwSwiping = false, gwSwipeInHeader = false;
+  document.addEventListener('touchstart', e => {
+    if (gwIsMobSplit() && e.touches.length === 1 && e.target?.closest?.('#readView')) {
+      const x = e.touches[0].clientX;
+      if (x <= 26 || x >= window.innerWidth - 26) { gwSwiping = false; return; }
+      gwSwiping = true;
+      gwSwipeX = x;
+      gwSwipeY = e.touches[0].clientY;
+      gwSwipeInHeader = Boolean(e.target?.closest?.('.msg-header'));
+    } else {
+      gwSwiping = false;
+      gwSwipeInHeader = false;
+    }
+  }, { passive: true, capture: true });
+
   document.addEventListener('touchend', e => {
     if (!gwSwiping || !gwSwipeX || e.changedTouches.length !== 1 || !gwIsMobSplit()) return;
-    const dx = e.changedTouches[0].clientX - gwSwipeX, dy = e.changedTouches[0].clientY - gwSwipeY; gwSwipeX = 0; gwSwipeY = 0; gwSwiping = false;
+    const dx = e.changedTouches[0].clientX - gwSwipeX;
+    const dy = e.changedTouches[0].clientY - gwSwipeY;
+    const inHdr = gwSwipeInHeader;
+    gwSwipeX = 0; gwSwipeY = 0; gwSwiping = false; gwSwipeInHeader = false;
+
     if (Math.abs(dx) < 55 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
     e.stopImmediatePropagation();
-    const isEcho = typeof currentArea !== 'undefined' && currentArea;
-    const vis = [...document.querySelectorAll((isEcho ? '#msgsList' : '#netmailList') + ' .msg-row[onclick*="openMessage"]')].map(r => Number((r.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)/)?.[1] ?? -1)).filter(i => i >= 0);
-    if (vis.length && typeof openMessage === 'function') { const p = vis.indexOf(currentMsgIdx); openMessage(vis[Math.min(vis.length - 1, Math.max(0, (p < 0 ? 0 : p) + (dx > 0 ? 1 : -1)))], isEcho ? 'echo' : 'netmail'); }
+
+    if (inHdr) {
+      // В шапке письма — листание вперёд/назад
+      const isEcho = typeof currentArea !== 'undefined' && currentArea;
+      const vis = [...document.querySelectorAll((isEcho ? '#msgsList' : '#netmailList') + ' .msg-row[onclick*="openMessage"]')].map(r => Number((r.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)/)?.[1] ?? -1)).filter(i => i >= 0);
+      if (vis.length && typeof openMessage === 'function') {
+        const p = vis.indexOf(currentMsgIdx);
+        openMessage(vis[Math.min(vis.length - 1, Math.max(0, (p < 0 ? 0 : p) + (dx > 0 ? 1 : -1)))], isEcho ? 'echo' : 'netmail');
+      }
+    } else if (dx < 0) {
+      // В теле письма — возврат к списку эх
+      document.getElementById('areaMsgsView')?.classList.add('hidden');
+      document.getElementById('netmailView')?.classList.add('hidden');
+      document.getElementById('areasView')?.classList.remove('hidden');
+      if (typeof window.syncGoldWebUiState === 'function') window.syncGoldWebUiState();
+    }
   }, { passive: true, capture: true });
   window.syncGoldWebUiState();
 });

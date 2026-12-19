@@ -1,0 +1,9 @@
+{
+  "appId": "ru.fidocat.app",
+  "appName": "FidoCat",
+  "webDir": "www",
+  "server": {
+    "url": "https://your.fidocat.domain",
+    "cleartext": true
+  }
+}

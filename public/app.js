@@ -1783,10 +1783,35 @@ async function openMessage(idx, source) {
           const newBtn = [...tb.querySelectorAll("button")].find(b => /новым|непрочитан/i.test(b.textContent));
           if (newBtn) tb.insertBefore(badgeEl, newBtn); else tb.appendChild(badgeEl);
         }
-        const rName = m.area_name || (currentArea ? currentArea.name : "NETMAIL");
-        const rObj = (areas || []).find(a => a.name === rName);
-        const roBadge = (rObj && rObj.can_write === false) ? ' <span style="color:var(--red);">[RO]</span>' : '';
-        badgeEl.innerHTML = esc(rName) + roBadge;
+                let rObj = null;
+        if (Array.isArray(areas)) {
+          if (m.echoarea_id && Number(m.echoarea_id) > 0) {
+            rObj = areas.find(a => Number(a.id) === Number(m.echoarea_id)) || null;
+          }
+          if (!rObj && m.area_name && !String(m.area_name).startsWith('#')) {
+            rObj = areas.find(a => String(a.name).toUpperCase() === String(m.area_name).toUpperCase()) || null;
+          }
+          if (!rObj && currentArea && !currentArea.is_virtual && !currentArea.is_drafts) {
+            rObj = areas.find(a => Number(a.id) === Number(currentArea.id)) || currentArea;
+          }
+        }
+        let rName = rObj ? rObj.name : (m.area_name || (currentArea ? currentArea.name : "NETMAIL"));
+        if (!rName || String(rName).startsWith('#')) {
+          if (m.mode === 'netmail' || m._src === 'netmail') rName = 'NETMAIL';
+          else {
+            const am = String(m.message || m.text || '').match(/^AREA:\s*([^\r\n]+)/im);
+            if (am) rName = am[1].trim();
+          }
+        }
+        if (!rObj && rName && Array.isArray(areas)) {
+          rObj = areas.find(a => String(a.name).toUpperCase() === String(rName).toUpperCase()) || null;
+        }
+        const statusBadge = rObj
+          ? (rObj.can_write === false
+              ? ' <span style="color:var(--red, #ff6b6b);font-size:0.85em;font-weight:normal;">[RO]</span>'
+              : ' <span style="color:var(--green, #4caf50);font-size:0.85em;font-weight:normal;">[RW]</span>')
+          : '';
+        badgeEl.innerHTML = esc(rName) + statusBadge;
       }
       return '';
     })()) +
@@ -2388,14 +2413,25 @@ async function openCrosspostArea(folderId) {
       const freshMatches = await getCrosspostMatchesForFolder(cfg);
       try { localStorage.setItem(cacheKey, JSON.stringify(freshMatches.slice(0, 250))); } catch (e) {}
 
-      // Если пользователь всё ещё в этой же папке — обновляем список и счётчик
+           // Если пользователь всё ещё в этой же папке — обновляем список и счётчик, не сбивая открытое письмо
       if (currentArea && currentArea.id === 'crosspost' && currentArea.cp_id === cfg.id) {
+        const prevCur = (Array.isArray(currentMsgs) && currentMsgIdx >= 0) ? currentMsgs[currentMsgIdx] : null;
         const prevSig = (currentMsgs || []).map(m => String(m.area_name || '') + ':' + String(m.id)).join(',');
         const nextSig = freshMatches.map(m => String(m.area_name || '') + ':' + String(m.id)).join(',');
         if (!hasCached || prevSig !== nextSig) {
           currentMsgs = freshMatches;
+          if (prevCur) {
+            const keptIdx = currentMsgs.findIndex(x =>
+              (prevCur.msgid && String(x.msgid || '') === String(prevCur.msgid)) ||
+              (Number(x.id) === Number(prevCur.id) && String(x.area_name || '') === String(prevCur.area_name || ''))
+            );
+            if (keptIdx >= 0) currentMsgIdx = keptIdx;
+          }
+          window._gwSkipScrollIntoView = true;
           renderAreaMsgs();
-          if (!hasCached) autoOpenLastReadInSplit('echo');
+          window._gwSkipScrollIntoView = false;
+          if (!hasCached && !prevCur) autoOpenLastReadInSplit('echo');
+          if (typeof window.syncGoldWebUiState === 'function') window.syncGoldWebUiState();
         }
       }
     } catch (e) {}
@@ -2633,7 +2669,8 @@ function showQuoteTrimMenu(idx) {
       <button type="button" id="gwQtAll" style="padding:10px;text-align:left;color:var(--red);">✕ Удалить все цитаты</button>
       <button type="button" id="gwQtCancel" style="padding:8px;margin-top:4px;opacity:0.8;">Отмена</button>
     </div>`;
-  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+
+ov.onclick = e => { if (e.target === ov) ov.remove(); };
   document.body.appendChild(ov);
   ov.querySelector('#gwQtUp').onclick = () => { ov.remove(); trimQuoteBlocks(idx, 'up'); };
   ov.querySelector('#gwQtDown').onclick = () => { ov.remove(); trimQuoteBlocks(idx, 'down'); };
@@ -3697,29 +3734,135 @@ document.addEventListener('keydown', e => {
   }
 })(); // gwStickyBg
 
-(function() {
-  let sx = 0, sy = 0;
-  document.addEventListener("touchstart", e => { if (e.target && e.target.closest && e.target.closest("#quoteBlocksBox")) return;
-    if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }
+
+(function initZonedSwipesAndBackNav() {
+  let sx = 0, sy = 0, startTarget = null;
+  const EDGE_PX = 16;
+
+
+  let allowExitOnce = false;
+
+  const ensureBackGuard = () => {
+    try {
+      if (document.getElementById("gwExitConfirmModal")) return;
+      if (navigator.userActivation && !navigator.userActivation.isActive) return;
+      allowExitOnce = false;
+      if (!history.state || !history.state.gwNav) {
+        history.pushState({ gwNav: true }, "");
+      }
+    } catch (e) {}
+  };
+
+  const showExitConfirmModal = () => {
+    if (document.getElementById("gwExitConfirmModal")) return;
+    const ov = Object.assign(document.createElement("div"), {
+      id: "gwExitConfirmModal",
+      style: "position:fixed;inset:0;z-index:200000;background:rgba(0,0,0,0.78);display:flex;align-items:center;justify-content:center;padding:16px;"
+    });
+    ov.innerHTML =
+      '<div style="background:#242836;border:1px solid #4c5675;border-radius:8px;padding:18px 16px;max-width:310px;width:100%;text-align:center;">' +
+        '<div style="color:#fff;font-weight:bold;margin-bottom:16px;">Выйти из программы?</div>' +
+        '<div style="display:flex;gap:12px;">' +
+          '<button type="button" id="gwExitYes" style="flex:1;padding:10px 0;background:#8f2424 !important;border-color:#ff6b6b !important;color:#fff !important;font-weight:bold;">Да</button>' +
+          '<button type="button" id="gwExitNo" style="flex:1;padding:10px 0;background:#2f3547 !important;border-color:#596487 !important;color:#fff !important;">Нет</button>' +
+        '</div>' +
+      '</div>';
+
+    const onStay = () => {
+      ov.remove();
+      allowExitOnce = false;
+      ensureBackGuard();
+    };
+
+    ov.onclick = e => { if (e.target === ov) onStay(); };
+    document.body.appendChild(ov);
+    ov.querySelector("#gwExitNo").onclick = onStay;
+    ov.querySelector("#gwExitYes").onclick = () => {
+      ov.remove();
+      allowExitOnce = true;
+      history.back();
+      try { window.close(); } catch (e) {}
+    };
+  };
+
+  document.addEventListener("pointerdown", ensureBackGuard, { passive: true, capture: true });
+  document.addEventListener("click", ensureBackGuard, { passive: true, capture: true });
+
+
+  window.addEventListener("popstate", () => {
+    hasGuardEntry = false;
+    if (allowExitOnce) return;
+
+    const isVis = id => { const el = document.getElementById(id); return Boolean(el && !el.classList.contains("hidden")); };
+    const isSplit = document.body.classList.contains("split-v") || document.body.classList.contains("split-h");
+
+    // 1. Из редактора -> назад в письмо / список
+    if (isVis("composeView") && typeof cancelCompose === "function") {
+      cancelCompose();
+      return;
+    }
+    // 2. Из чтения письма (в полной раскладке) -> назад в список сообщений эхи
+    if (isVis("readView") && !isSplit && typeof backFromRead === "function") {
+      backFromRead();
+      return;
+    }
+    // 3. Из списка сообщений эхи / Нетмейла / сплит-режима / служебных разделов -> назад в "Все эхи"
+    if (isVis("areaMsgsView") || isVis("netmailView") || ["aboutView", "helpView", "faqView", "profileView", "areafixView", "outboxView", "usersView", "searchView", "scoringView", "todoView", "customPageView", "pagesAdminView"].some(isVis)) {
+      if (typeof switchTab === "function") switchTab("areas");
+      return;
+    }
+
+    // 4. Уже на главном экране "Все эхи" -> окно подтверждения выхода
+    showExitConfirmModal();
+  });
+
+  document.addEventListener("touchstart", e => {
+    if (e.target?.closest?.("#quoteBlocksBox, header, #settingsMenu, #layoutSubmenu, #aboutSubmenu, #SetMainSubmenu")) {
+      sx = 0;
+      return;
+    }
+    if (e.touches.length === 1) {
+      const x = e.touches[0].clientX;
+      if (x <= EDGE_PX || x >= (window.innerWidth - EDGE_PX)) {
+        sx = 0;
+        return;
+      }
+      sx = x;
+      sy = e.touches[0].clientY;
+      startTarget = e.target;
+    }
   }, { passive: true });
+
   document.addEventListener("touchend", e => {
     if (!sx || e.changedTouches.length !== 1) return;
-    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-    sx = 0; sy = 0;
+    const dx = e.changedTouches[0].clientX - sx;
+    const dy = e.changedTouches[0].clientY - sy;
+    const target = startTarget;
+    sx = 0; sy = 0; startTarget = null;
+
     if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-    if (!document.getElementById("readView").classList.contains("hidden")) {
-      if (dx > 0) navMsg(1);
-      else if (currentMsgIdx > 0) navMsg(-1);
-      else backFromRead();
-    } else if (!document.getElementById("areaMsgsView").classList.contains("hidden") && dx < 0) {
+
+    const readEl = document.getElementById("readView");
+    if (readEl && !readEl.classList.contains("hidden")) {
+      if (target?.closest?.(".msg-header")) {
+        if (dx > 0) navMsg(1);
+        else navMsg(-1);
+      } else if (target?.closest?.(".msg-body") && dx < 0) {
+        backFromRead();
+      }
+      return;
+    }
+
+    if (!document.getElementById("areaMsgsView")?.classList.contains("hidden") && dx < 0) {
       switchTab("areas");
-    } else if (!document.getElementById("composeView").classList.contains("hidden") && dx < 0) {
+    } else if (!document.getElementById("composeView")?.classList.contains("hidden") && dx < 0) {
       cancelCompose();
-    } else if (dx < 0 && ["aboutView", "helpView", "profileView", "netmailView", "areafixView", "outboxView", "usersView"].some(id => { const el = document.getElementById(id); return el && !el.classList.contains("hidden"); })) {
+    } else if (dx < 0 && ["aboutView", "helpView", "faqView", "profileView", "netmailView", "areafixView", "outboxView", "usersView", "searchView", "scoringView", "todoView", "customPageView", "pagesAdminView"].some(id => { const el = document.getElementById(id); return el && !el.classList.contains("hidden"); })) {
       switchTab("areas");
     }
   }, { passive: true });
 })();
+
 
 let profSelectedMods = new Set();
 let profCustomNames = {};
