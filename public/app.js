@@ -3734,26 +3734,11 @@ document.addEventListener('keydown', e => {
   }
 })(); // gwStickyBg
 
+(function initZonedSwipesAndExitGuard() {
+  let sx = 0, sy = 0, startTarget = null, isEdgeTouch = false;
+  const EDGE_PX = 26;
 
-(function initZonedSwipesAndBackNav() {
-  let sx = 0, sy = 0, startTarget = null;
-  const EDGE_PX = 16;
-
-
-  let allowExitOnce = false;
-
-  const ensureBackGuard = () => {
-    try {
-      if (document.getElementById("gwExitConfirmModal")) return;
-      if (navigator.userActivation && !navigator.userActivation.isActive) return;
-      allowExitOnce = false;
-      if (!history.state || !history.state.gwNav) {
-        history.pushState({ gwNav: true }, "");
-      }
-    } catch (e) {}
-  };
-
-  const showExitConfirmModal = () => {
+  window.confirmExitApp = function() {
     if (document.getElementById("gwExitConfirmModal")) return;
     const ov = Object.assign(document.createElement("div"), {
       id: "gwExitConfirmModal",
@@ -3767,92 +3752,126 @@ document.addEventListener('keydown', e => {
           '<button type="button" id="gwExitNo" style="flex:1;padding:10px 0;background:#2f3547 !important;border-color:#596487 !important;color:#fff !important;">Нет</button>' +
         '</div>' +
       '</div>';
-
-    const onStay = () => {
+        const cancelExit = () => {
       ov.remove();
-      allowExitOnce = false;
-      ensureBackGuard();
+      needRearmGuard = true;
+      armHistoryGuard();
     };
-
-    ov.onclick = e => { if (e.target === ov) onStay(); };
+    ov.onclick = e => { if (e.target === ov) cancelExit(); };
     document.body.appendChild(ov);
-    ov.querySelector("#gwExitNo").onclick = onStay;
+    ov.querySelector("#gwExitNo").onclick = cancelExit;
     ov.querySelector("#gwExitYes").onclick = () => {
       ov.remove();
-      allowExitOnce = true;
+      window._gwAllowBrowserExit = true;
+      setTimeout(() => {
+        window._gwAllowBrowserExit = false;
+        needRearmGuard = true;
+      }, 1500);
       history.back();
-      try { window.close(); } catch (e) {}
     };
   };
 
-  document.addEventListener("pointerdown", ensureBackGuard, { passive: true, capture: true });
-  document.addEventListener("click", ensureBackGuard, { passive: true, capture: true });
+  let needRearmGuard = true;
 
+  const armHistoryGuard = (forceInit) => {
+    try {
+      if (window._gwAllowBrowserExit) return;
+      if (!forceInit) {
+        const isUserActive = !navigator.userActivation || navigator.userActivation.isActive;
+        if (!isUserActive) return;
+      }
+      if (forceInit || needRearmGuard || !history.state || history.state.gwGuard !== 2) {
+        if (!history.state || !history.state.gwGuard) {
+          history.replaceState({ gwGuard: 1 }, "");
+        }
+        history.pushState({ gwGuard: 2 }, "");
+        needRearmGuard = false;
+      }
+    } catch (e) {}
+  };
+
+  armHistoryGuard(true);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      window._gwAllowBrowserExit = false;
+      needRearmGuard = true;
+      armHistoryGuard(true);
+    }
+  });
+
+  window.addEventListener("pageshow", () => {
+    window._gwAllowBrowserExit = false;
+    needRearmGuard = true;
+  });
+    document.addEventListener("pointerdown", armHistoryGuard, { passive: true, capture: true });
+  document.addEventListener("pointerup", armHistoryGuard, { passive: true, capture: true });
+  document.addEventListener("click", armHistoryGuard, { passive: true, capture: true });
 
   window.addEventListener("popstate", () => {
-    hasGuardEntry = false;
-    if (allowExitOnce) return;
+    if (window._gwAllowBrowserExit) return;
+    needRearmGuard = true;
 
     const isVis = id => { const el = document.getElementById(id); return Boolean(el && !el.classList.contains("hidden")); };
-    const isSplit = document.body.classList.contains("split-v") || document.body.classList.contains("split-h");
-
-    // 1. Из редактора -> назад в письмо / список
-    if (isVis("composeView") && typeof cancelCompose === "function") {
-      cancelCompose();
-      return;
+    if (isVis("composeView") && typeof cancelCompose === "function") { cancelCompose(); return; }
+    if (isVis("readView") && !document.body.classList.contains("split-v") && !document.body.classList.contains("split-h") && typeof backFromRead === "function") {
+      backFromRead(); return;
     }
-    // 2. Из чтения письма (в полной раскладке) -> назад в список сообщений эхи
-    if (isVis("readView") && !isSplit && typeof backFromRead === "function") {
-      backFromRead();
-      return;
-    }
-    // 3. Из списка сообщений эхи / Нетмейла / сплит-режима / служебных разделов -> назад в "Все эхи"
     if (isVis("areaMsgsView") || isVis("netmailView") || ["aboutView", "helpView", "faqView", "profileView", "areafixView", "outboxView", "usersView", "searchView", "scoringView", "todoView", "customPageView", "pagesAdminView"].some(isVis)) {
       if (typeof switchTab === "function") switchTab("areas");
       return;
     }
-
-    // 4. Уже на главном экране "Все эхи" -> окно подтверждения выхода
-    showExitConfirmModal();
+    window.confirmExitApp();
   });
 
-  document.addEventListener("touchstart", e => {
+    document.addEventListener("touchstart", e => {
+    armHistoryGuard();
     if (e.target?.closest?.("#quoteBlocksBox, header, #settingsMenu, #layoutSubmenu, #aboutSubmenu, #SetMainSubmenu")) {
       sx = 0;
+      isEdgeTouch = false;
       return;
     }
     if (e.touches.length === 1) {
-      const x = e.touches[0].clientX;
-      if (x <= EDGE_PX || x >= (window.innerWidth - EDGE_PX)) {
-        sx = 0;
-        return;
-      }
-      sx = x;
+      sx = e.touches[0].clientX;
       sy = e.touches[0].clientY;
       startTarget = e.target;
+      isEdgeTouch = (sx <= 16 || sx >= (window.innerWidth - 16));
+      if (isEdgeTouch && e.cancelable) e.preventDefault();
     }
-  }, { passive: true });
+  }, { passive: false });
+
 
   document.addEventListener("touchend", e => {
     if (!sx || e.changedTouches.length !== 1) return;
     const dx = e.changedTouches[0].clientX - sx;
     const dy = e.changedTouches[0].clientY - sy;
     const target = startTarget;
-    sx = 0; sy = 0; startTarget = null;
+    const fromEdge = isEdgeTouch;
+    sx = 0; sy = 0; startTarget = null; isEdgeTouch = false;
 
     if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
 
+    // 1. Свайп от самого края экрана -> окно подтверждения выхода
+    if (fromEdge) {
+      window.confirmExitApp();
+      return;
+    }
+
+    // 2. Открытое письмо (полноэкранный режим): разделяем шапку и тело
     const readEl = document.getElementById("readView");
     if (readEl && !readEl.classList.contains("hidden")) {
       if (target?.closest?.(".msg-header")) {
+        // В шапке письма — листание вперёд/назад
         if (dx > 0) navMsg(1);
         else navMsg(-1);
       } else if (target?.closest?.(".msg-body") && dx < 0) {
+        // В теле письма — возврат к списку сообщений
         backFromRead();
       }
       return;
     }
 
+    // 3. Список сообщений в эхе / Netmail / редактор / служебные экраны -> возврат к списку эх
     if (!document.getElementById("areaMsgsView")?.classList.contains("hidden") && dx < 0) {
       switchTab("areas");
     } else if (!document.getElementById("composeView")?.classList.contains("hidden") && dx < 0) {
@@ -3862,7 +3881,6 @@ document.addEventListener('keydown', e => {
     }
   }, { passive: true });
 })();
-
 
 let profSelectedMods = new Set();
 let profCustomNames = {};
