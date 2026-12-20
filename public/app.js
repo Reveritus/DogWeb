@@ -95,10 +95,8 @@ function ensureHeaderAndMenuControls() {
   }
   const afInp = document.getElementById('areaFilter');
   if (afInp && !document.getElementById('btnDesktopMsgSearch')) {
-//    const w = document.createElement('div'); w.className = 'area-filter-bar'; w.style.cssText = 'display:flex;gap:6px;margin-bottom:8px;align-items:center;';
 const w = document.createElement('div'); w.className = 'area-filter-bar';
     afInp.parentNode.insertBefore(w, afInp); w.appendChild(afInp); afInp.style.marginBottom = '0';
-//    const b = Object.assign(document.createElement('button'), { id: 'btnDesktopMsgSearch', type: 'button', textContent: '🔍 Поиск', onclick: openSearchView });
 const b = Object.assign(document.createElement('button'), { id: 'btnDesktopMsgSearch', type: 'button', textContent: '🔍 Поиск', onclick: () => openSearchView() });
     b.style.cssText = 'margin:0;white-space:nowrap;flex-shrink:0;'; w.appendChild(b);
   }
@@ -381,11 +379,8 @@ async function mergePending(areaId, list) {
   }
   return list.concat(keep);
 }
-// Цепочки (треды) по-умолчанию включены
-//let echoThreadMode = true, expandedEchoThreads = new Set(), echoSelectMode = false, selectedEchoIds = new Set();
-// А так - выключены
+// Цепочки (треды) по-умолчанию включены - 0, выключены - 1
 let echoThreadMode = localStorage.getItem('gw_thread_mode') === '1', expandedEchoThreads = new Set(), echoSelectMode = false, selectedEchoIds = new Set();
-//
 
 let echoSortMode = localStorage.getItem('gw_echo_sort') || 'date';
 let nmSortMode = localStorage.getItem('gw_nm_sort') || 'date';
@@ -1429,6 +1424,24 @@ function renderAreas() {
       }
     }, 100);
   }
+//}
+// Курсор к последней эхе // 20.12
+  let lastAreaId = window._gwLastOpenedAreaId || 0;
+  if (!lastAreaId) {
+    try {
+      const uid = currentUser ? currentUser.id : 0;
+      lastAreaId = Number(localStorage.getItem('gw_last_area_' + uid) || 0);
+    } catch (e) {}
+  }
+  if (lastAreaId > 0 && !document.getElementById('areasView')?.classList.contains('hidden')) {
+    requestAnimationFrame(() => {
+      const row = list.querySelector('.area-row[onclick*="openArea(' + lastAreaId + ')"]');
+      if (row) {
+        row.style.setProperty('background', 'rgba(92, 225, 230, 0.14)', 'important');
+        row.scrollIntoView({ block: 'center', behavior: 'auto' });
+      }
+    });
+  }
 }
 
 let pendingTossTimer = null;
@@ -1483,14 +1496,23 @@ function startPendingTossWatcher() {
   if (pendingTossTimer) return;
   pendingTossTimer = setInterval(checkPendingTossingStatus, 5000);
 }
-
+// автоматическое открытие сообщений в эхах
 async function openArea(areaId) {
   if (areaId === 'sent') return openSentArea();
   if (areaId === 'crosspost') return openCrosspostArea(currentArea && currentArea.cp_id);
   if (areaId === 'drafts') return openDraftsArea();
   if (areaId === 'starred') return openStarredArea();
   const numId = Number(areaId);
-  noMoreOlderMsgsForArea = null; // сброс флага
+//  noMoreOlderMsgsForArea = null; // старый сброс флага
+if (numId > 0) {
+    window._gwLastOpenedAreaId = numId;
+    try {
+      const uid = currentUser ? currentUser.id : 0;
+      localStorage.setItem('gw_last_area_' + uid, String(numId));
+    } catch (e) {}
+  }
+  noMoreOlderMsgsForArea = null; // сброс флага 20.12
+//
   currentArea = areas.find(a => Number(a.id) === numId) || { id: numId, name: 'Эха #' + numId, last_read_id: 0 };
   expandedEchoThreads.clear();
   echoSelectMode = false;
@@ -1526,50 +1548,82 @@ async function openArea(areaId) {
     updateOfflineCacheBadge('echo', numId);
   } catch (e) {}
 
+// Защищаем позицию курсора и не сбрасываем прокрутку списка, если пользователь уже начал скроллить // 20.12
+  let userScrolledArea = false;
+  const areaScroller = (document.body.classList.contains('split-v') || document.body.classList.contains('split-h'))
+    ? document.getElementById('splitLeftPane')
+    : document.querySelector('main');
+  const onUserScrollDuringLoad = () => { userScrolledArea = true; };
+  if (areaScroller) {
+    areaScroller.addEventListener('scroll', onUserScrollDuringLoad, { passive: true, once: true });
+  }
+
   try {
-    const fresh = await api("/api/areas/" + numId + "/messages?limit=150");
+    const rawQ = typeof getRawQueryParam === 'function' ? getRawQueryParam() : '';
+    const lim = typeof getActiveEchoLimit === 'function' ? getActiveEchoLimit() : 150;
+    const fresh = await api("/api/areas/" + numId + "/messages?limit=" + lim + (rawQ ? "&" + rawQ : ""));
     await idbPutAll("messages", fresh);
+
     if (currentArea && Number(currentArea.id) === numId) {
       currentArea._loading = false;
       const hadMsgsBefore = currentMsgs.length > 0;
       const prevOpenMsgId = (hadMsgsBefore && currentMsgIdx >= 0 && currentMsgs[currentMsgIdx])
         ? Number(currentMsgs[currentMsgIdx].id)
         : 0;
+      const prevScrollTop = areaScroller ? areaScroller.scrollTop : 0;
 
-      // Объединяем свежие 150 с уже загруженной из кэша историей (чтобы не терять 15 декабря!)
       const freshIds = new Set(fresh.map(m => Number(m.id)));
       const olderFromCache = (currentMsgs || []).filter(m => !m.is_pending && Number(m.id) > 0 && !freshIds.has(Number(m.id)));
       const combined = [...olderFromCache, ...fresh].sort((a, b) => Number(a.id) - Number(b.id));
 
       currentMsgs = await mergePending(numId, combined);
 
-      // Если письмо за 15 декабря уже было открыто из кэша — обновляем его индекс и НЕ перепрыгиваем на 17-18 декабря
+// После догрузки свежих сообщений с сервера не сбрасываем список сообщений наверх, а повторно ставим курсор на активном письме // 20.12
       if (prevOpenMsgId > 0) {
         const keptIdx = currentMsgs.findIndex(m => Number(m.id) === prevOpenMsgId);
         if (keptIdx >= 0) currentMsgIdx = keptIdx;
         window._gwSkipScrollIntoView = true;
+        window._gwForceScrollToActive = false;
         renderAreaMsgs();
+        if (areaScroller && userScrolledArea && prevScrollTop > 0) {
+          areaScroller.scrollTop = prevScrollTop;
+        } else if (!userScrolledArea && currentMsgIdx >= 0) {
+          requestAnimationFrame(() => {
+            const ar = document.querySelector('#msgsList .msg-row[onclick*="openMessage(' + currentMsgIdx + ',"]');
+            if (ar) ar.scrollIntoView({ block: 'center', behavior: 'auto' });
+          });
+        }
         window._gwSkipScrollIntoView = false;
       } else {
+//
+        window._gwSkipScrollIntoView = userScrolledArea;
         renderAreaMsgs();
-        autoOpenLastReadInSplit();
+        if (!userScrolledArea) {
+          autoOpenLastReadInSplit();
+        } else if (areaScroller && prevScrollTop > 0) {
+          areaScroller.scrollTop = prevScrollTop;
+        }
+        window._gwSkipScrollIntoView = false;
       }
       updateOfflineCacheBadge('echo', numId);
     }
   } catch (e) {
-
     if (currentArea && Number(currentArea.id) === numId) currentArea._loading = false;
     if (!currentMsgs.length) {
       document.getElementById('msgsList').innerHTML = '<div style="padding:12px;color:var(--red);">Ошибка: ' + esc(e.message || String(e)) + '</div>';
     }
+  } finally {
+    if (areaScroller) {
+      areaScroller.removeEventListener('scroll', onUserScrollDuringLoad);
+    }
   }
+// конец функции openArea
 }
+
 // Автооткрытие последнего прочитанного (или первого) сообщения в режимах split-v / split-h (версия 2, работает и с нетмейлом и с виртуальными эхами)
 function autoOpenLastReadInSplit(forceSource) {
 //  if (window.innerWidth <= 900) return;
   const isSplit = document.body.classList.contains('split-v') || document.body.classList.contains('split-h');
-  if (!isSplit) return;
-
   const isNm = forceSource === 'netmail' || (!currentArea && !document.getElementById('netmailView').classList.contains('hidden'));
   const list = isNm ? netmailMsgs : currentMsgs;
   if (!Array.isArray(list) || !list.length) return;
@@ -1585,14 +1639,22 @@ function autoOpenLastReadInSplit(forceSource) {
       const id = Number(m.id || 0);
       if (readSet.has(id) && id > maxReadId) { maxReadId = id; targetIdx = idx; }
     });
+// В обычных эхах
   } else if (currentArea && !currentArea.is_virtual) {
-    // Для обычной эхи ищем по last_read_id
-    const lr = Number(currentArea.last_read_id || 0);
-    if (lr > 0) {
-      targetIdx = list.findIndex(m => Number(m.id) === lr);
+// сначала проверяем сохраненный gw_last_cursor_ // 20.12
+    let savedCursorId = 0;
+    try {
+      const uid = currentUser ? currentUser.id : 0;
+      const map = JSON.parse(localStorage.getItem('gw_last_cursor_' + uid) || '{}');
+      savedCursorId = Number(map[String(currentArea.id)] || 0);
+    } catch (e) {}
+// после курсора ищем по last_read_id // 20.12
+    const targetId = savedCursorId > 0 ? savedCursorId : Number(currentArea.last_read_id || 0);
+    if (targetId > 0) {
+      targetIdx = list.findIndex(m => Number(m.id) === targetId);
       if (targetIdx < 0) {
         for (let i = list.length - 1; i >= 0; i--) {
-          if (Number(list[i].id || 0) <= lr) { targetIdx = i; break; }
+          if (Number(list[i].id || 0) <= targetId) { targetIdx = i; break; }
         }
       }
     }
@@ -1614,11 +1676,32 @@ function autoOpenLastReadInSplit(forceSource) {
     targetIdx = match ? Number(match[1]) : 0;
   }
 
-  if (targetIdx >= 0 && targetIdx < list.length) {
+    if (targetIdx >= 0 && targetIdx < list.length) {
+
+    if (!isSplit) { // для автокурсора и в полной раскладке тоже 20.12
+      if (!isNm && typeof echoThreadMode !== 'undefined' && echoThreadMode && currentArea && !currentArea.is_drafts) {
+        const m = list[targetIdx];
+        const thKey = String(m.subject || '(без темы)').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim().toLowerCase() || '(без темы)';
+        if (typeof expandedEchoThreads !== 'undefined' && !expandedEchoThreads.has(thKey)) {
+          expandedEchoThreads.add(thKey);
+          if (typeof renderAreaMsgs === 'function') renderAreaMsgs();
+        }
+      }
+      const listId = isNm ? '#netmailList' : '#msgsList';
+      requestAnimationFrame(() => {
+        const row = document.querySelector(listId + ' .msg-row[onclick*="openMessage(' + targetIdx + ',"]');
+        if (row) {
+          row.style.setProperty('background', 'rgba(92, 225, 230, 0.16)', 'important');
+          row.scrollIntoView({ block: 'center', behavior: 'auto' });
+        }
+      });
+      return;
+    }
     window._gwForceScrollToActive = true;
     openMessage(targetIdx, isNm ? 'netmail' : 'echo');
   }
 }
+//
 
 function renderAreaMsgs() {
   const scroller = (document.body.classList.contains('split-v') || document.body.classList.contains('split-h'))
@@ -1668,7 +1751,6 @@ if (!currentMsgs.length) {
 
   if (!echoThreadMode) {
 //  fix only new in virtual echos
-//    const rows = sortMsgItems(currentMsgs.map((m, idx) => ({ m, idx })).filter(({ m }) => !onlyUnread || isEchoMsgUnread(m, lr, fSet)), echoSortMode);
     const rows = sortMsgItems(currentMsgs.map((m, idx) => ({ m, idx })).filter(({ m }) => !onlyUnread || checkUnread(m)), echoSortMode);
 // end fix only new in virtual echos
     list.innerHTML = rows.length ? rows.map(({ m, idx }) => fmtMsg(m, idx, false)).join('') : '<div style="padding:12px;color:var(--muted);">Нет непрочитанных сообщений.</div>';
@@ -1695,7 +1777,6 @@ if (!currentMsgs.length) {
     const allChecked = validIds.length > 0 && validIds.every(id => selectedEchoIds.has(id));
     const grpCb = (echoSelectMode && validIds.length > 0) ? '<input type="checkbox" ' + (allChecked ? 'checked' : '') + ' onclick="toggleEchoGroupSelect([' + validIds.join(',') + '], this.checked, event)" style="width:18px;height:18px;margin:0 8px 0 0;flex-shrink:0;" />' : '';
 // fix only new in virtual echos
-//    const inner = onlyUnread ? items.filter(it => isEchoMsgUnread(it.m, lr, fSet)) : items;
     const inner = onlyUnread ? items.filter(it => checkUnread(it.m)) : items;
 // end fix only new in virtual echos
     const isSentVirt = Boolean(currentArea && currentArea.id === 'sent');
@@ -1747,10 +1828,23 @@ function linkifyAndEmbedLine(rawLine, baseClass) {
   const imgHtml = imgs.map(u => "<div class=\"msg-inline-img-wrap\"><a href=\"" + u + "\" target=\"_blank\" rel=\"noopener noreferrer\"><img class=\"msg-inline-img\" src=\"" + u + "\" loading=\"lazy\" onerror=\"this.parentElement.parentElement.style.display='none'\" /></a></div>").join("");
   return "<div" + (baseClass ? " class=\"" + baseClass + "\"" : "") + ">" + (out || "&nbsp;") + "</div>" + imgHtml;
 }
+
 async function openMessage(idx, source) {
   if (source === 'netmail') { currentMsgs = netmailMsgs; currentArea = null; }
   if (idx < 0 || idx >= currentMsgs.length) return;
   currentMsgIdx = idx; const m = currentMsgs.at(idx);
+
+// запоминаем последнее открытое сообщение для каждой эхи // 20.12
+  if (m && !m.is_pending && currentArea && !currentArea.is_virtual && !currentArea.is_drafts && Number(currentArea.id) > 0) {
+    try {
+      const uid = currentUser ? currentUser.id : 0;
+      const key = 'gw_last_cursor_' + uid;
+      const map = JSON.parse(localStorage.getItem(key) || '{}');
+      map[String(currentArea.id)] = Number(m.id);
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch (e) {}
+  }
+//
   saveNavState({ view: 'read', source: currentArea ? 'echo' : 'netmail', areaId: currentArea ? currentArea.id : null, areaName: currentArea ? currentArea.name : 'NETMAIL', msgId: m.id, msgid: m.msgid || '', idx });
   hideAllViews(); document.getElementById('readView').classList.remove('hidden');
   const repBtn = document.getElementById('btnReadRepeatNm');
@@ -1850,7 +1944,16 @@ async function openMessage(idx, source) {
     }
   }
 
+// Открываем ветку цепочки при открытии письма (и при автоматическом входе в эху) с автоматической прокруткой (behavior: 'auto') и ставим курсор на письмо по центру видимой области (block: 'center') // 20.12 
   if (document.body.classList.contains('split-v') || document.body.classList.contains('split-h')) {
+    if (typeof echoThreadMode !== 'undefined' && echoThreadMode && currentArea && !currentArea.is_drafts) {
+      const thKey = String(m.subject || '(без темы)').replace(/^(re(\[\d+\])?:\s*)+/i, '').trim().toLowerCase() || '(без темы)';
+      if (typeof expandedEchoThreads !== 'undefined' && !expandedEchoThreads.has(thKey)) {
+        expandedEchoThreads.add(thKey);
+        if (typeof renderAreaMsgs === 'function') renderAreaMsgs();
+      }
+    }
+
     const listEl = document.getElementById(currentArea ? 'msgsList' : 'netmailList');
     if (listEl) {
       listEl.querySelectorAll('.msg-row.gw-active-msg').forEach(el => {
@@ -1867,11 +1970,14 @@ async function openMessage(idx, source) {
         ar.querySelectorAll('*').forEach(c => c.style.setProperty('color', '#000000', 'important'));
         if (window._gwForceScrollToActive) {
           window._gwForceScrollToActive = false;
-          ar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          requestAnimationFrame(() => {
+            ar.scrollIntoView({ block: 'center', behavior: 'auto' });
+          });
         }
       }
     }
   }
+//
 }
 
 function navMsg(d) {
@@ -1883,18 +1989,40 @@ function navMsg(d) {
 }
 
 function backFromRead() {
+
+// Автокурсор на активном письме после возврата из чтения // 20.12
+  const savedIdx = currentMsgIdx;
   if (currentArea) {
     hideAllViews();
     document.getElementById('areaMsgsView').classList.remove('hidden');
-    document.getElementById('currentAreaTitle').textContent = currentArea.name;
+    document.getElementById('currentAreaTitle').innerHTML = esc(currentArea.name) + getDeltaTag(currentArea);
     renderAreaMsgs();
+    if (savedIdx >= 0) {
+      requestAnimationFrame(() => {
+        const row = document.querySelector('#msgsList .msg-row[onclick*="openMessage(' + savedIdx + ',"]');
+        if (row) {
+          row.style.setProperty('background', 'rgba(92, 225, 230, 0.16)', 'important');
+          row.scrollIntoView({ block: 'center', behavior: 'auto' });
+        }
+      });
+    }
   } else {
     hideAllViews();
     if (document.getElementById('tabNetmail')) document.getElementById('tabNetmail').classList.add('active');
     document.getElementById('netmailView').classList.remove('hidden');
     renderNetmail();
+    if (savedIdx >= 0) {
+      requestAnimationFrame(() => {
+        const row = document.querySelector('#netmailList .msg-row[onclick*="openMessage(' + savedIdx + ',"]');
+        if (row) {
+          row.style.setProperty('background', 'rgba(92, 225, 230, 0.16)', 'important');
+          row.scrollIntoView({ block: 'center', behavior: 'auto' });
+        }
+      });
+    }
   }
 }
+//
 
 function toggleKludges() {
   setTimeout(() => { if (typeof syncSettingsMenuState === "function") syncSettingsMenuState(); }, 0);
@@ -2578,8 +2706,6 @@ function commitActiveBlockReply(rerender) {
   activeEditQuoteIdx = -1;
   if (rerender) renderQuoteBlocks();
 }
-//  if (rerender) renderQuoteBlocks(); }
-
 
 function openBlockReply(idx, e) {
   if (e) e.stopPropagation();
@@ -2931,10 +3057,6 @@ if (!replyObj) window._gwReturnVirtArea = null;
         else break;
       }
     }
-
-//     if (firstGrp.length) replyQuoteBlocks.push({ type: 'quote', text: firstGrp.join('\n'), reply: '' });
-//    for (; idx < bodyLines.length; idx++) if (stripPfx(bodyLines[idx])) replyQuoteBlocks.push({ type: 'quote', text: addQuoteLevel(bodyLines[idx], initials), reply: '' });
-//    const cleanFooter = footerLines.filter(l => l.trim());
 
 // Группировка по абзацам и уровням вложенности квот:
     if (firstGrp.length) replyQuoteBlocks.push({ type: 'quote', text: firstGrp.join('\n'), reply: '' });
@@ -3734,12 +3856,10 @@ document.addEventListener('keydown', e => {
   }
 })(); // gwStickyBg
 
-
 (function initZonedSwipesAndBackNav() {
   if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
     return;
   }
-
 
   let sx = 0, sy = 0, startTarget = null;
   const EDGE_PX = 16;
@@ -3896,14 +4016,7 @@ async function openProfile() {
   if (!areas.length) {
     try { areas = JSON.parse(localStorage.getItem('gw_areas_cache_' + (currentUser ? currentUser.id : 0)) || '[]'); } catch (e) {}
   }
-//  document.getElementById("profName").value = currentUser.ftn_name || "";
-//  document.getElementById("profOrigin").value = currentUser.origin || "";
-//  if (document.getElementById("profAliases")) document.getElementById("profAliases").value = getUserAliases().join(", ");
-//  const tpl = getMsgTemplate();
-//  if (document.getElementById("tplReplyGreet")) document.getElementById("tplReplyGreet").value = tpl.replyGreet;
-//  if (document.getElementById("tplNewGreet")) document.getElementById("tplNewGreet").value = tpl.newGreet;
-//  if (document.getElementById("tplSign")) document.getElementById("tplSign").value = tpl.sign;
-//  renderCpFoldersIntoDom(getCrosspostFolders());
+
   const isDemo = Boolean(currentUser && currentUser.is_demo);
 
   const nameInp = document.getElementById("profName");
@@ -4113,7 +4226,7 @@ function openFaq() {
   if (box) box.innerHTML = items.map(it => '<div class="faq-zebra-item"><div style="color:var(--gold);font-weight:bold;margin-bottom:4px;">В: ' + esc(it.q) + '</div><div style="color:var(--text);">О: ' + esc(it.a) + '</div></div>').join("");
 }
 let srchPrevArea = null, srchResultsCache = [];
-//function openSearchView() { srchPrevArea = currentArea; hideAllViews(); document.getElementById("searchView").classList.remove("hidden"); const i = document.getElementById("srchQuery"); if (i) setTimeout(() => i.focus(), 30); }
+
 // new openSearchView
 function openSearchView() {
   srchPrevArea = currentArea;

@@ -108,48 +108,6 @@
     return true;
   };
 
-//  function getNetmailForcedUnreadSet() {
-//    try {
-//      const raw = JSON.parse(localStorage.getItem('gw_unread_nm_' + uid()) || '[]');
-//      return new Set((Array.isArray(raw) ? raw : []).map(Number).filter(n => n > 0));
-//    } catch (e) { return new Set(); }
-//  }
-
-//  function saveNetmailForcedUnreadSet(setObj) {
-//    const arr = [...setObj].map(Number).filter(n => n > 0).slice(-500);
-//    localStorage.setItem('gw_unread_nm_' + uid(), JSON.stringify(arr));
-//  }
-
-//  function getReadNetmailSet() {
-//    try {
-//      const raw = JSON.parse(localStorage.getItem('gw_read_nm_' + uid()) || '[]');
-//      return new Set((Array.isArray(raw) ? raw : []).map(Number));
-//    } catch (e) { return new Set(); }
-//  }
-
-//  function syncNetmailReadToServer(idsArray, isReadFlag) {
-//    if (!appIsOnline || !token || !idsArray || !idsArray.length) return;
-//    markWrite();
-//    api('/api/netmail/read', {
-//      method: 'POST',
-//      body: JSON.stringify({ ids: idsArray, is_read: isReadFlag ? 1 : 0 })
-//    }).catch(() => {});
-//  }
-
-//  function markNetmailRead(id, skipSync) {
-//    const numId = Number(id);
-//    if (!numId) return;
-//    const rSet = getReadNetmailSet();
-//    rSet.add(numId);
-//    localStorage.setItem('gw_read_nm_' + uid(), JSON.stringify([...rSet].slice(-3000))//);
-//    const fSet = getNetmailForcedUnreadSet();
-//    if (fSet.has(numId)) {
-//      fSet.delete(numId);
-//      saveNetmailForcedUnreadSet(fSet);
-//    }
-//    if (!skipSync) syncNetmailReadToServer([numId], true);
-//  }
-
   // --- 3. ЧТЕНИЕ СООБЩЕНИЯ И РАСЧЁТ СДВИГА LAST_ID ---
   async function advanceAreaReadState(areaId, msgId, areaMsgsList) {
     const aId = Number(areaId);
@@ -231,6 +189,62 @@
       }).catch(() => {});
     }
   }
+
+  // --- 4. ПАНЕЛЬ НАСТРОЙКИ ТАЙМЕРОВ ЛАСТРИДОВ ДЛЯ СИСОПА ---
+  // Встраивание настроек таймеров ластридов в панель админа "Пользователи" (автоматическое, не зависит от порядка подключения <script>)
+  window.saveLastReadTimers = async function() {
+    const delay = parseInt(document.getElementById('lrDelayInput')?.value || '7200', 10);
+    const undo = parseInt(document.getElementById('lrUndoInput')?.value || '120', 10);
+    try {
+      await api('/api/lastread/config', {
+        method: 'POST',
+        body: JSON.stringify({ jnode_sync_delay_sec: delay, undo_timeout_sec: undo })
+      });
+      undoTimeoutMs = Math.max(10, undo) * 1000;
+      if (typeof showToast === 'function') showToast('Таймеры ластридов сохранены');
+   } catch (e) { if (typeof showToast === 'function') showToast(e.message, true); }
+  };
+
+  window.flushLastReadNow = async function() {
+    try {
+      const r = await api('/api/lastread/flush', { method: 'POST' });
+      if (typeof showToast === 'function') showToast('Сброшено эх в jNode: ' + (r.flushed || 0));
+      if (typeof loadUsers === 'function') loadUsers();
+    } catch (e) { if (typeof showToast === 'function') showToast(e.message, true); }
+  };
+
+  async function injectLastReadTimersPanel() {
+    const box = document.getElementById('usersList');
+    if (!box || document.getElementById('gwLastReadTimersBox')) return;
+    if (!box.innerHTML.trim() || box.innerHTML.includes('Ошибка')) return;
+
+    const placeholder = document.createElement('div');
+    placeholder.id = 'gwLastReadTimersBox';
+    box.insertBefore(placeholder, box.firstChild);
+
+    let cfg = { jnode_sync_delay_sec: 7200, undo_timeout_sec: 120, pending_count: 0 };
+    try { cfg = Object.assign(cfg, await api('/api/lastread/config')); } catch (e) {}
+    if (cfg.undo_timeout_sec) undoTimeoutMs = Math.max(10, Number(cfg.undo_timeout_sec)) * 1000;
+
+    placeholder.style.cssText = 'padding:8px;margin-bottom:8px;background:rgba(92,225,230,0.06);border:1px solid var(--border);border-radius:4px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;';
+    placeholder.innerHTML =
+      '<span style="color:var(--cyan);font-weight:bold;">Таймеры ластридов (сек):</span>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' +
+        '<label style="margin:0;font-size:0.85em;">Сброс в jNode: <input type="number" id="lrDelayInput" value="' + cfg.jnode_sync_delay_sec + '" style="width:75px;margin:0;padding:3px 6px;" /></label>' +
+        '<label style="margin:0;font-size:0.85em;">Откат: <input type="number" id="lrUndoInput" value="' + cfg.undo_timeout_sec + '" style="width:65px;margin:0;padding:3px 6px;" /></label>' +
+        '<button type="button" onclick="saveLastReadTimers()" style="margin:0;padding:4px 8px;">Сохранить</button>' +
+        '<button type="button" onclick="flushLastReadNow()" style="margin:0;padding:4px 8px;color:var(--gold);">Сбросить сейчас (' + (cfg.pending_count || 0) + ')</button>' +
+      '</div>';
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    const box = document.getElementById('usersList');
+    if (box) {
+      new MutationObserver(() => injectLastReadTimersPanel()).observe(box, { childList: true });
+      injectLastReadTimersPanel();
+    }
+  });
+
 
   // --- 5. РУЧНАЯ ПОМЕТКА СООБЩЕНИЯ НЕПРОЧИТАННЫМ (КОНТЕКСТНОЕ МЕНЮ И КНОПКИ) ---
   window.toggleMsgUnreadState = function(m, forceUnread) {
@@ -424,8 +438,7 @@
 
       const localA = areas.find(a => Number(a.id) === aId);
       const srvLr = Number(sa.last_read_id || 0);
-//      const locLr = localA ? Number(localA.last_read_id || 0) : 0; // до 18.12
-      const finalLr = srvLr; // const finalLr = Math.max(srvLr, locLr); // до 18.12
+      const finalLr = srvLr;
 
       if (Array.isArray(sa.unread_ids)) {
         const pos = new Set();
@@ -458,7 +471,7 @@
       }
 
        if (currentArea && !currentArea.is_virtual && Number(currentArea.id) === aId) {
-      currentArea.last_read_id = finalLr; // currentArea.last_read_id = Math.max(Number(currentArea.last_read_id || 0), finalLr); // до 18.12
+      currentArea.last_read_id = finalLr;
       }
     }
 

@@ -138,11 +138,6 @@ function gwPlaceSubmenu(sub, btn) {
   sub.style.setProperty('top', topPos + 'px', 'important');
   sub.style.setProperty('bottom', 'auto', 'important');
 }
-//  } else {
-//    sub.style.setProperty('bottom', Math.max(8, Math.round(window.innerHeight - br.bottom)) + 'px', 'important');
-//    sub.style.setProperty('top', 'auto', 'important');
-//  }
-//}
 
 const _origToggleMenu = window.toggleSettingsMenu;
 window.toggleSettingsMenu = function() {
@@ -230,7 +225,6 @@ function gwFormatListAndActive() {
       ar.style.setProperty('color', '#000000', 'important');
       ar.querySelectorAll('*').forEach(c => c.style.setProperty('color', '#000000', 'important'));
       if (!window._gwSkipScrollIntoView) {
-//        ar.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); // до 18.12
       }
     }
   }
@@ -427,7 +421,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     env.addEventListener('contextmenu', e => e.preventDefault());
-// END long tap
+  // END long tap
 // END поведение "конверта" в шапке
 
 // создание кнопки Discard
@@ -447,13 +441,18 @@ document.addEventListener('DOMContentLoaded', () => {
     sb.onclick = e => { e.stopPropagation(); if (typeof openSearchView === 'function') openSearchView(); };
   }
   document.addEventListener('click', e => {
+// тап по бренду в моб.шапке возвращает из/в:
     if (!e.target?.closest?.('header .brand') || !gwIsMobTpl()) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    if (gwIsVis('composeView') && typeof cancelCompose === 'function') { cancelCompose(); return; }
-    if (gwIsVis('areaMsgsView') || gwIsVis('netmailView')) { document.getElementById('areaMsgsView')?.classList.add('hidden'); document.getElementById('netmailView')?.classList.add('hidden'); document.getElementById('areasView')?.classList.remove('hidden'); window.syncGoldWebUiState(); return; }
+    if (gwIsVis('composeView') && typeof cancelCompose === 'function') { cancelCompose(); return; } // возврат из редактора
+    if (gwIsVis('readView') && !gwIsMobSplit() && typeof backFromRead === 'function') { backFromRead(); return; } // возврат из режима чтения // 20.12
+    if (gwIsVis('areaMsgsView') || gwIsVis('netmailView')) { document.getElementById('areaMsgsView')?.classList.add('hidden'); document.getElementById('netmailView')?.classList.add('hidden'); document.getElementById('areasView')?.classList.remove('hidden'); window.syncGoldWebUiState(); // возврат из списка мессаг
+    if (typeof renderAreas === 'function') renderAreas();
+      return; // возврат в список эх 20.12
+    } // 20.12
     if (typeof switchTab === 'function') switchTab('areas');
   }, true);
-  
+
   let gwSwipeX = 0, gwSwipeY = 0, gwSwiping = false, gwSwipeInHeader = false;
   document.addEventListener('touchstart', e => {
     if (gwIsMobSplit() && e.touches.length === 1 && e.target?.closest?.('#readView')) {
@@ -480,7 +479,7 @@ document.addEventListener('DOMContentLoaded', () => {
     e.stopImmediatePropagation();
 
     if (inHdr) {
-      // В шапке письма — листание вперёд/назад
+      // В шапке письма — листание свайпом вперёд/назад
       const isEcho = typeof currentArea !== 'undefined' && currentArea;
       const vis = [...document.querySelectorAll((isEcho ? '#msgsList' : '#netmailList') + ' .msg-row[onclick*="openMessage"]')].map(r => Number((r.getAttribute('onclick') || '').match(/openMessage\(\s*(\d+)/)?.[1] ?? -1)).filter(i => i >= 0);
       if (vis.length && typeof openMessage === 'function') {
@@ -488,11 +487,12 @@ document.addEventListener('DOMContentLoaded', () => {
         openMessage(vis[Math.min(vis.length - 1, Math.max(0, (p < 0 ? 0 : p) + (dx > 0 ? 1 : -1)))], isEcho ? 'echo' : 'netmail');
       }
     } else if (dx < 0) {
-      // В теле письма — возврат к списку эх
+      // В теле письма — возврат свайпом влево в список эх
       document.getElementById('areaMsgsView')?.classList.add('hidden');
       document.getElementById('netmailView')?.classList.add('hidden');
       document.getElementById('areasView')?.classList.remove('hidden');
       if (typeof window.syncGoldWebUiState === 'function') window.syncGoldWebUiState();
+      if (typeof renderAreas === 'function') renderAreas(); // 20.12
     }
   }, { passive: true, capture: true });
   window.syncGoldWebUiState();
@@ -747,89 +747,11 @@ window.deleteDraftItem = async function(draftId) {
   if (typeof renderAreas === 'function') renderAreas();
 };
 
-// Пересчёт непрочитанных в общем списке эх сразу после открытия любого сообщения
-//const _origOpenMsgSyncAreas = window.openMessage;
-//window.openMessage = async function(idx, source) {
-//  const res = _origOpenMsgSyncAreas ? await _origOpenMsgSyncAreas.apply(this, arguments) : undefined;
-//  if (typeof currentArea !== 'undefined' && currentArea && !currentArea.is_virtual && typeof areas !== 'undefined') {
-//    const aObj = areas.find(a => Number(a.id) === Number(currentArea.id));
-//    const fSet = typeof getEchoForcedUnreadSet === 'function' ? getEchoForcedUnreadSet(currentArea.id) : new Set();
-//    if (aObj && typeof isEchoMsgUnread === 'function' && Array.isArray(currentMsgs)) {
-//      aObj.unread_msgs = currentMsgs.filter(x => isEchoMsgUnread(x, aObj.last_read_id, fSet)).length;
-//    }
-//    if (typeof renderAreas === 'function') renderAreas();
-//  }
-//  return res;
-//};
-
-// Прямая кнопка "Пометить новым" для текущего открытого письма (эхи и Нетмейл)
-//window.markCurrentUnread = async function(e) {
-//  if (e && e.stopPropagation) e.stopPropagation();
-//  const m = (typeof currentMsgs !== 'undefined' && Array.isArray(currentMsgs) && typeof currentMsgIdx === 'number') ? currentMsgs[currentMsgIdx] : null;
-//  if (!m) return;
-//  const uid = (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : 0;
-//  const isNm = !currentArea || m.mode === 'netmail' || String(m.area_name || '').toUpperCase() === 'NETMAIL';
-
-//  if (isNm) {
-//    if (typeof getReadNetmailSet === 'function') {
-//      const s = getReadNetmailSet();
-//      s.delete(Number(m.id));
-//      localStorage.setItem('gw_read_nm_' + uid, JSON.stringify([...s].slice(-500)));
-//    }
-////
-//    if (typeof syncNetmailReadToServer === 'function') syncNetmailReadToServer([...s].slice(-500));
-////
-//    if (typeof updateNetmailBadge === 'function') updateNetmailBadge();
-//    if (typeof renderNetmail === 'function') renderNetmail();
-//    if (typeof renderAreas === 'function') renderAreas();
-//  } else {
-//    const aId = Number(m.echoarea_id || currentArea.id);
-//    const aObj = (typeof areas !== 'undefined' ? areas : []).find(x => Number(x.id) === aId);
-//    const fSet = typeof getEchoForcedUnreadSet === 'function' ? getEchoForcedUnreadSet//(aId) : new Set();
-//    fSet.add(Number(m.id));
-//    if (typeof saveEchoForcedUnreadSet === 'function') saveEchoForcedUnreadSet(aId, fSet);
-//
-//    const curLr = Number(aObj?.last_read_id || currentArea?.last_read_id || 0);
-//    const newLr = (curLr >= Number(m.id)) ? Math.max(0, Number(m.id) - 1) : curLr;
-//    if (aObj) {
-//      aObj.last_read_id = newLr;
-//      aObj.unread_msgs = (typeof isEchoMsgUnread === 'function' && Array.isArray(currentMsgs))
-//        ? currentMsgs.filter(x => isEchoMsgUnread(x, newLr, fSet)).length
-//        : Math.max(1, Number(aObj.unread_msgs || 0) + 1);
-//    }
-//    if (currentArea && Number(currentArea.id) === aId) currentArea.last_read_id = newLr;
-//    try { localStorage.setItem('gw_areas_cache_' + uid, JSON.stringify(areas)); } catch (err) {}
-//
-//    if (typeof api === 'function' && (typeof appIsOnline === 'undefined' || appIsOnline)) {
-//      await api('/api/areas/' + aId + '/read', {
-//        method: 'POST',
-//        body: JSON.stringify({ last_id: newLr, unread_ids: [...fSet], force_reset: true //})
-//      }).catch(() => {});
-//    }
-//    if (typeof renderAreaMsgs === 'function') renderAreaMsgs();
-//    if (typeof renderAreas === 'function') renderAreas();
-//  }
-//
-//  if (typeof showToast === 'function') showToast('Сообщение отмечено как новое');
-
-  // В полноэкранном режиме возвращаемся в список сообщений, чтобы не переоткрывать письмо заново
-//  const isSplit = document.body.classList.contains('split-v') || document.body.classList.contains('split-h');
-//  if (!isSplit && typeof backFromRead === 'function') {
-//    backFromRead();
-//  }
-//};
-
 // Поиск кнопки "Пометить новым" по id в index.html
 document.addEventListener('DOMContentLoaded', () => {
   const btn = document.getElementById('btnReadMarkUnread');
   if (btn) btn.onclick = window.markCurrentUnread;
 });
-
-// Поиск кнопки "Пометить новым" по тексту кнопки
-//document.addEventListener('DOMContentLoaded', () => {
-//  const btn = document.getElementById('btnReadMarkUnread') || [...document.querySelectorAll('#readView .toolbar button')].find(b => /новым|непрочитан/i.test(b.textContent));
-//  if (btn) btn.onclick = window.markCurrentUnread;
-//});
 
 // Поддержка подменю "Основные" (#SetMainSubmenu) по аналогии с "О программе" (#aboutSubmenu)
 window.toggleSetMainSubmenu = function(e) {
