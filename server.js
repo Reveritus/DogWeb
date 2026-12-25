@@ -76,7 +76,7 @@ app.get('/api/version', (req, res) => {
   res.json({ version: getAppVersion() });
 });
 
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '256kb' })); // 25.12.26 - было 5mb
 app.use(express.static(path.join(__dirname, 'public'), { etag: false, maxAge: 0, setHeaders: res => res.setHeader('Cache-Control', 'no-store') }));
 
 const pool = new Pool({
@@ -104,6 +104,18 @@ function writeAudit(user, action, details) {
   const ts = new Date().toISOString().replace('T', ' ').slice(0, 19);
   const line = `[${ts}] user=${user.username} ftn=${user.ftn_address} action=${action} ${details}\n`;
   fs.appendFile(AUDIT_LOG, line, () => {});
+}
+
+const AUTH_LOG = path.join(__dirname, 'goldweb-auth.log'); // 25.12.26
+function logAuthFailure(req, username) {
+  const rawIp = req.headers['x-real-ip']
+    || (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+    || req.socket.remoteAddress
+    || 'unknown';
+  const ip = rawIp.replace(/^::ffff:/, '');
+  const safeUser = String(username || 'empty').replace(/[\r\n\s]+/g, '_').slice(0, 64)
+  const line = `${new Date().toISOString()} [AUTH_FAIL] ip=${ip} user=${safeUser}\n`;
+  fs.appendFile(AUTH_LOG, line, () => {});
 }
 
 function hashPassword(pwd) {
@@ -457,15 +469,37 @@ function authMiddleware(req, res, next) {
   next();
 }
 
+// Анти-флуд // 25.12.26
+const userRateLimits = new Map();
+
+function checkRateLimit(userId, action, cooldownMs) {
+  const key = `${userId}:${action}`;
+  const now = Date.now();
+  const lastTime = userRateLimits.get(key) || 0;
+
+  if (now - lastTime < cooldownMs) {
+    return Math.ceil((cooldownMs - (now - lastTime)) / 1000); // сколько секунд осталось ждать
+  }
+
+  userRateLimits.set(key, now);
+  return 0;
+}
+//
+
 // начало endpoints
 app.post('/api/login', async (req, res) => {
   try {
     const body = req.body || {};
-    const q = await pool.query('SELECT * FROM goldweb_users WHERE username = $1', [String(body.username || '').trim()]);
+    const username = String(body.username || '').trim();
+    const q = await pool.query('SELECT * FROM goldweb_users WHERE username = $1', [username]);
     const u = q.rows.at(0);
+
     if (!u || u.password_hash !== hashPassword(body.password || '')) {
+      logAuthFailure(req, username);
+      await new Promise((r) => setTimeout(r, 700));
       return res.status(401).json({ error: 'Неверный логин или пароль' });
     }
+
     const token = crypto.randomBytes(24).toString('hex');
     const userPayload = {
       id: u.id,
@@ -551,6 +585,12 @@ app.get('/api/areas/:id/messages', authMiddleware, async (req, res) => {
 
 app.post('/api/areas/:id/messages', authMiddleware, async (req, res) => {
   try {
+// вызов функции Анти-флуд (не чаще 1 письма в 3 секунды)
+    const waitSec = checkRateLimit(req.user.id, 'post_echo', 3000);
+    if (waitSec > 0) {
+      return res.status(429).json({ error: `Слишком частая отправка. Подождите ${waitSec} сек.` });
+    }
+
     const areaId = parseInt(req.params.id, 10);
     if (!Number.isFinite(areaId) || areaId <= 0) return res.status(400).json({ error: 'Некорректный ID эхоконференции' });
     const areaQ = await pool.query('SELECT name FROM echoarea WHERE id = $1', [areaId]);
@@ -662,6 +702,12 @@ app.get("/api/netmail", authMiddleware, async (req, res) => {
 });
 app.post('/api/netmail', authMiddleware, async (req, res) => {
 try {
+// вызов Анти-флуд (не чаще 1 нетмейла в 3 секунды)
+    const waitSec = checkRateLimit(req.user.id, 'post_netmail', 3000);
+    if (waitSec > 0) {
+      return res.status(429).json({ error: `Слишком частая отправка. Подождите ${waitSec} сек.` });
+    }
+
 const toName = String(req.body.to_name || '').trim();
 const toAddr = String(req.body.to_address || '').trim();
 const subject = String(req.body.subject || '(no subject)').trim();
@@ -1020,6 +1066,13 @@ app.get('/api/todo', authMiddleware, async (req, res) => {
 
 app.post('/api/todo', authMiddleware, async (req, res) => {
   try {
+// вызов Анти-флуд (60 сек для демо, 5 сек для остальных)
+    const cooldown = req.user.is_demo ? 60000 : 5000;
+    const waitSec = checkRateLimit(req.user.id, 'post_todo', cooldown);
+    if (waitSec > 0) {
+      return res.status(429).json({ error: `Подождите ${waitSec} сек. перед следующей записью` });
+    }
+
 // разрешаем писать в ToDo демо-юзеру
 //    if (req.user.is_demo) return res.status(403).json({ error: 'Демо-режим: добавление записей запрещено' });
     const isAdmin = Boolean(req.user.is_admin);
