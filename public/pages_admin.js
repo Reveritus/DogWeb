@@ -134,6 +134,111 @@
       }
     }
   }
+
+  function renderRichCustomHtml(raw) {
+    const str = String(raw || '');
+    if (!str) return '';
+
+    const ALLOWED_TAGS = new Set([
+      'A', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'CODE', 'PRE',
+      'BR', 'P', 'UL', 'OL', 'LI', 'H3', 'H4', 'HR', 'SPAN', 'DIV'
+    ]);
+
+    const linkifyTextNode = (txt) => {
+      const urlRe = /((?:https?|ftps?|gopher|telnet):\/\/[^\s<>"'\]\)]+|\bwww\.[^\s<>"'\]\)]+)/gi;
+      const frag = document.createDocumentFragment();
+      let lastIdx = 0, m;
+      while ((m = urlRe.exec(txt)) !== null) {
+        if (m.index > lastIdx) {
+          frag.appendChild(document.createTextNode(txt.slice(lastIdx, m.index)));
+        }
+        let rawUrl = m[0], trail = '';
+        while (/[.,;:!?)]$/.test(rawUrl)) {
+          trail = rawUrl.slice(-1) + trail;
+          rawUrl = rawUrl.slice(0, -1);
+        }
+        const href = /^www\./i.test(rawUrl) ? ('https://' + rawUrl) : rawUrl;
+        const a = document.createElement('a');
+        a.className = 'msg-link';
+        a.href = href;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = rawUrl;
+        frag.appendChild(a);
+        if (trail) frag.appendChild(document.createTextNode(trail));
+        lastIdx = m.index + m[0].length;
+      }
+      if (lastIdx < txt.length) {
+        frag.appendChild(document.createTextNode(txt.slice(lastIdx)));
+      }
+      return frag;
+    };
+
+    // Парсим через изолированный <template> (скрипты внутри template не выполняются)
+    const tpl = document.createElement('template');
+    tpl.innerHTML = str;
+
+    const cleanNode = (node) => {
+      for (const child of [...node.childNodes]) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          // Голые URL превращаем в ссылки только если мы не внутри уже существующего тега <a>
+          if (!child.parentElement || child.parentElement.tagName !== 'A') {
+            const linked = linkifyTextNode(child.textContent);
+            child.replaceWith(linked);
+          }
+        } else if (child.nodeType === Node.ELEMENT_NODE) {
+          const tag = child.tagName.toUpperCase();
+          if (!ALLOWED_TAGS.has(tag)) {
+            // Неразрешённый тег (например <script> или <style>) полностью удаляем
+            if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME' || tag === 'OBJECT') {
+              child.remove();
+            } else {
+              // Остальные неизвестные теги разворачиваем в безопасный текст
+              cleanNode(child);
+              child.replaceWith(...child.childNodes);
+            }
+            continue;
+          }
+
+          // Очищаем все атрибуты, оставляя только безопасный href у <a>
+          const attrs = [...child.attributes];
+          let safeHref = '';
+          for (const attr of attrs) {
+            if (tag === 'A' && attr.name.toLowerCase() === 'href') {
+              const val = attr.value.trim();
+              if (/^(https?:|mailto:|tel:|ftps?:|\/|#)/i.test(val)) {
+                safeHref = val;
+              }
+            }
+            child.removeAttribute(attr.name);
+          }
+
+          if (tag === 'A') {
+            if (safeHref) {
+              child.setAttribute('href', safeHref);
+              child.setAttribute('target', '_blank');
+              child.setAttribute('rel', 'noopener noreferrer');
+              child.className = 'msg-link';
+            } else {
+              cleanNode(child);
+              child.replaceWith(...child.childNodes);
+              continue;
+            }
+          }
+
+          cleanNode(child);
+        } else {
+          child.remove();
+        }
+      }
+    };
+
+    cleanNode(tpl.content);
+    const wrap = document.createElement('div');
+    wrap.appendChild(tpl.content);
+    return wrap.innerHTML;
+  }
+
   window.openCustomPage = async function(slug) {
     activeCustomSlug = slug;
     if (typeof hideAllViews === 'function') hideAllViews();
@@ -163,8 +268,10 @@
 
     box.innerHTML = blocks.map(b =>
       '<div class="faq-zebra-item">' +
-        (b.heading ? '<div style="color:var(--gold);font-weight:bold;margin-bottom:4px;">' + esc(b.heading) + '</div>' : '') +
-        '<div style="color:var(--text);white-space:pre-wrap;word-break:break-word;">' + esc(b.body || '') + '</div>' +
+//        (b.heading ? '<div style="color:var(--gold);font-weight:bold;margin-bottom:4px;">' + esc(b.heading) + '</div>' : '') +
+//        '<div style="color:var(--text);white-space:pre-wrap;word-break:break-word;">' + esc(b.body || '') + '</div>' +
+          (b.heading ? '<div style="color:var(--gold);font-weight:bold;margin-bottom:4px;">' + renderRichCustomHtml(b.heading) + '</div>' : '') +
+          '<div style="color:var(--text);white-space:pre-wrap;word-break:break-word;">' + renderRichCustomHtml(b.body || '') + '</div>' +
       '</div>'
     ).join('');
   };
@@ -179,8 +286,10 @@
 
     box.innerHTML = items.map(it =>
       '<div class="faq-zebra-item">' +
-        '<div style="color:var(--gold);font-weight:bold;margin-bottom:4px;">В: ' + esc(it.q || '') + '</div>' +
-        '<div style="color:var(--text);white-space:pre-wrap;">О: ' + esc(it.a || '') + '</div>' +
+//        '<div style="color:var(--gold);font-weight:bold;margin-bottom:4px;">В: ' + esc(it.q || '') + '</div>' +
+//        '<div style="color:var(--text);white-space:pre-wrap;">О: ' + esc(it.a || '') + '</div>' +
+      '<div style="color:var(--gold);font-weight:bold;margin-bottom:4px;">В: ' + renderRichCustomHtml(it.q || '') + '</div>' +
+      '<div style="color:var(--text);white-space:pre-wrap;">О: ' + renderRichCustomHtml(it.a || '') + '</div>' +
       '</div>'
     ).join('');
   };

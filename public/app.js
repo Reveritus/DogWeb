@@ -586,10 +586,19 @@ function markSelectedEchoUnread() {
   renderAreaMsgs();
 }
 
-function toggleEchoThreadMode() {
-  setTimeout(() => { localStorage.setItem('gw_thread_mode', echoThreadMode ? '1' : '0'); if (typeof syncSettingsMenuState === 'function') syncSettingsMenuState(); }, 0); echoThreadMode = !echoThreadMode; const btn = document.getElementById('btnEchoThreads'); if (btn) btn.classList.toggle('active', echoThreadMode); renderAreaMsgs(); }
-function toggleEchoThread(key) { expandedEchoThreads.has(key) ? expandedEchoThreads.delete(key) : expandedEchoThreads.add(key); renderAreaMsgs(); }
+//function toggleEchoThreadMode() {
+//  setTimeout(() => { localStorage.setItem('gw_thread_mode', echoThreadMode ? '1' : '0'); if (typeof syncSettingsMenuState === 'function') syncSettingsMenuState(); }, 0); echoThreadMode = !echoThreadMode; const btn = document.getElementById('btnEchoThreads'); if (btn) btn.classList.toggle('active', echoThreadMode); renderAreaMsgs(); }
 
+function toggleEchoThreadMode() {
+  echoThreadMode = !echoThreadMode;
+  localStorage.setItem('gw_thread_mode', echoThreadMode ? '1' : '0');
+  const btn = document.getElementById('btnEchoThreads');
+  if (btn) btn.classList.toggle('active', echoThreadMode);
+  if (typeof syncSettingsMenuState === 'function') syncSettingsMenuState();
+  renderAreaMsgs();
+}
+
+function toggleEchoThread(key) { expandedEchoThreads.has(key) ? expandedEchoThreads.delete(key) : expandedEchoThreads.add(key); renderAreaMsgs(); }
 
 let nmSelectMode = false, selectedNmIds = new Set(), expandedNmThreads = new Set();
 function toggleNmThread(key) { expandedNmThreads.has(key) ? expandedNmThreads.delete(key) : expandedNmThreads.add(key); renderNetmail(); }
@@ -2322,6 +2331,38 @@ function renderCpFoldersIntoDom(folders) {
     '</div>';
   }).join('');
 }
+
+function addCpFolder() {
+  const box = document.getElementById('cpFoldersContainer');
+  if (!box) return;
+
+  // Берём текущие карточки из DOM, чтобы не потерять несохранённые правки в других папках
+  const currentList = collectCpFoldersFromDomSafe();
+  const newId = 'cp_' + Date.now();
+  currentList.push({
+    id: newId,
+    name: 'НОВАЯ ПАПКА',
+    srcEcho: true,
+    srcNetmail: false,
+    srcSent: false,
+    srcDrafts: false,
+    logic: 'OR',
+    rules: [{ field: 'TO', op: 'contains_ci', val: '' }]
+  });
+
+  renderCpFoldersIntoDom(currentList);
+
+  const card = box.querySelector('.cp-folder-card[data-id="' + newId + '"]');
+  if (card) {
+    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const inp = card.querySelector('.cp-name');
+   if (inp) {
+      inp.focus();
+      inp.select();
+    }
+  }
+}
+
 function addCpRuleRow(box) {
   if (!box) return;
   const row = document.createElement('div');
@@ -2348,7 +2389,8 @@ function collectCpFoldersFromDomSafe() {
       const o = r.querySelector('.cp-o');
       const v = r.querySelector('.cp-v');
       return { field: f ? f.value : 'TO', op: o ? o.value : 'equal_ci', val: v ? v.value.trim() : '' };
-    }).filter(r => r.val);
+//    }) .filter(r => r.val);
+    }); // 27.12
     return {
       id: idAttr || ('cp_' + Date.now() + '_' + i),
       name: nameEl ? (nameEl.value.trim() || 'ПАПКА') : 'ПАПКА',
@@ -2356,6 +2398,36 @@ function collectCpFoldersFromDomSafe() {
       rules
     };
   });
+}
+
+function addNewCrosspostFolder() {
+  const box = document.getElementById('cpFoldersContainer');
+  if (!box) return;
+
+  const currentList = collectCpFoldersFromDomSafe();
+  const newId = 'cp_' + Date.now();
+  currentList.push({
+    id: newId,
+    name: 'НОВАЯ ПАПКА',
+    srcEcho: true,
+    srcNetmail: false,
+    srcSent: false,
+    srcDrafts: false,
+    logic: 'OR',
+    rules: [{ field: 'TO', op: 'contains_ci', val: '' }]
+  });
+
+  renderCpFoldersIntoDom(currentList);
+
+  const card = box.querySelector('.cp-folder-card[data-id="' + newId + '"]');
+  if (card) {
+    card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const inp = card.querySelector('.cp-name');
+    if (inp) {
+      inp.focus();
+      inp.select();
+    }
+  }
 }
 
 function getUserAliases() {
@@ -4135,7 +4207,11 @@ async function saveProfile() {
     sign: document.getElementById("tplSign") ? document.getElementById("tplSign").value : '',
     tearline: document.getElementById("tplTearline") ? document.getElementById("tplTearline").value.trim() : 'FidoCat 2.0/jNode'
   };
-  const cpFoldersArr = collectCpFoldersFromDomSafe();
+//  const cpFoldersArr = collectCpFoldersFromDomSafe();
+const cpFoldersArr = collectCpFoldersFromDomSafe().map(f => Object.assign({}, f, {
+  rules: (f.rules || []).filter(r => r.val && r.val.trim())
+})); // 27.12
+
   const rwSetSave = new Set((areas || []).filter(a => a.can_write !== false).map(a => String(a.name).toUpperCase()));
 
   const mod_areas = isDemo ? [] : [...profSelectedMods].filter(x => !rwSetSave.size || rwSetSave.has(x));
@@ -4244,13 +4320,46 @@ function buildSearchRulesFromUi() {
   }
   return { rules, logic: useAdv ? (document.getElementById("srchAdvLogic")?.value || "AND") : "OR" };
 }
-function saveSearchAsVirtualArea() {
+async function saveSearchAsVirtualArea() {
   const name = ((document.getElementById("srchVirtName")?.value || "").trim() || (document.getElementById("srchQuery")?.value || "").trim() || "ПОИСК").toUpperCase();
   const { rules, logic } = buildSearchRulesFromUi();
   if (!rules.length) return showToast("Введите текст или условие", true);
+
   const folders = getCrosspostFolders();
-  folders.push({ id: "cp_" + Date.now(), name, srcEcho: true, srcNetmail: Boolean(document.getElementById("srchS_nm")?.checked), srcSent: Boolean(document.getElementById("srchS_sent")?.checked), srcDrafts: Boolean(document.getElementById("srchS_draft")?.checked), logic, rules });
-  saveCrosspostFolders(folders); localStorage.setItem("gw_show_filters", "1"); showToast("Папка [" + name + "] создана");
+  folders.push({
+    id: "cp_" + Date.now(),
+    name,
+    srcEcho: true,
+    srcNetmail: Boolean(document.getElementById("srchS_nm")?.checked),
+    srcSent: Boolean(document.getElementById("srchS_sent")?.checked),
+    srcDrafts: Boolean(document.getElementById("srchS_draft")?.checked),
+    logic,
+    rules
+  });
+
+  saveCrosspostFolders(folders);
+  localStorage.setItem("gw_show_filters", "1");
+  if (typeof syncSettingsMenuState === "function") syncSettingsMenuState();
+
+  if (token && currentUser && appIsOnline) {
+    try {
+      const r = await api("/api/me/profile", {
+        method: "POST",
+        body: JSON.stringify({ settings_json: { cp_folders: folders } })
+      });
+      if (r && r.user) {
+        currentUser = r.user;
+        localStorage.setItem("gw_user", JSON.stringify(currentUser));
+        applyServerProfileSettings(currentUser);
+      }
+    } catch (e) {
+      showToast("Ошибка сохранения на сервер: " + e.message, true);
+      return;
+    }
+  }
+
+  if (typeof renderAreas === "function") renderAreas();
+  showToast("Папка [" + name + "] сохранена");
 }
 function getSearchableBody(txt, incFooter) {
   const lines = String(txt || "").split(/\r\n|\r|\n/);
@@ -4945,17 +5054,21 @@ async function deleteCrosspostFolderById(folderId) {
   if (typeof renderAreas === 'function') renderAreas();
   showToast('Папка [' + (target.name || 'ПАПКА') + '] удалена');
 }
-
 async function editCrosspostFolderById(folderId) {
   if (typeof switchTab === 'function') await switchTab('profile');
   setTimeout(() => {
-    const body = document.getElementById('profCrossBody');
-    const arrow = document.getElementById('profCrossArrow');
-    if (body) {
-      body.classList.remove('hidden');
-      body.style.display = 'block';
+    const container = document.getElementById('cpFoldersContainer');
+    if (container) {
+      // Раскрываем все родительские спойлеры вверх до #profileView
+      let p = container.parentElement;
+      while (p && p.id !== 'profileView') {
+        if (p.classList.contains('hidden') || p.style.display === 'none') {
+          p.classList.remove('hidden');
+          p.style.display = 'block';
+        }
+        p = p.parentElement;
+      }
     }
-    if (arrow) arrow.textContent = '▼';
 
     const card = document.querySelector('#cpFoldersContainer .cp-folder-card[data-id="' + CSS.escape(String(folderId)) + '"]');
     if (card) {
@@ -4964,9 +5077,8 @@ async function editCrosspostFolderById(folderId) {
       const nameInp = card.querySelector('.cp-name');
       if (nameInp) nameInp.focus();
     }
-  }, 120);
+  }, 150);
 }
-
 function showCpFolderActionMenu(folderId) {
   const folders = getCrosspostFolders();
   const target = folders.find(f => String(f.id) === String(folderId));

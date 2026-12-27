@@ -967,13 +967,7 @@ const curDbQ = await pool.query('SELECT settings_json FROM goldweb_users WHERE i
     if (isDemo) delete incomingSettings.echo_names;
     const nextSettings = Object.assign({}, prevSettings, incomingSettings);
 
-//    await pool.query(
-//      'UPDATE goldweb_users SET ftn_name = $1, origin = $2, mod_areas = $3, settings_json = $4::jsonb WHERE id = $5',
-//      [ftnName, origin, JSON.stringify(modAreas), JSON.stringify(nextSettings), req.user.id]
-//    );
-//    Object.assign(req.user, { ftn_name: ftnName, origin, mod_areas: modAreas, settings_json: nextSettings });
-//    for (const [k, v] of sessions.entries()) { if (v.id === req.user.id) sessions.set(k, req.user); }
-    if (JSON.stringify(nextSettings).length > 16384) {
+    if (JSON.stringify(nextSettings).length > 200000) { // 200000 (200 кб)- размер json профиля (избранное, звездная система, виртуальные папки)
       return res.status(400).json({ error: 'Превышен допустимый размер настроек профиля' });
     }
 
