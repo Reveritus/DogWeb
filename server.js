@@ -161,6 +161,14 @@ function encodeCp866(str) {
   return Buffer.from(out);
 }
 
+function sanitizeFidoBody(text, maxLen = 65536) {
+  return String(text || '')
+    .slice(0, maxLen)
+    .replace(/\x01/g, '')
+    .replace(/^(\s*)\*\s+Origin:/gm, '$1+ Origin:')
+    .replace(/[\r\n]+$/, '');
+}
+
 function buildPktBuffer(opts) {
   const orig = parseFtn(opts.fromAddr);
   const dest = parseFtn(opts.toAddr);
@@ -500,19 +508,43 @@ app.post('/api/login', async (req, res) => {
       return res.status(401).json({ error: 'Неверный логин или пароль' });
     }
 
+// Ограничиваем до 5 активных сессий на одного пользователя
+    const userTokens = [...sessions.entries()].filter(([, v]) => v.id === u.id).map(([k]) => k);
+    while (userTokens.length >= 5) {
+      sessions.delete(userTokens.shift());
+    }
     const token = crypto.randomBytes(24).toString('hex');
-    const userPayload = {
+//    const userPayload = {
+//      id: u.id,
+//      username: u.username,
+//      ftn_address: u.ftn_address,
+//      ftn_name: u.ftn_name,
+//      origin: u.origin,
+//      post_ftn_address: u.post_ftn_address || '',
+//      nm_read_ids: getUserNmReadIds(u),
+//      is_admin: u.is_admin,
+//      is_demo: Boolean(u.is_demo),
+//      mod_areas: JSON.parse(u.mod_areas || '[]'),
+//      ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]')
+//    };
+//    sessions.set(token, userPayload); 
+//    saveSessions();
+//    res.json({ token: token, user: userPayload });
+    const lightSession = {
       id: u.id,
       username: u.username,
       ftn_address: u.ftn_address,
       ftn_name: u.ftn_name,
       origin: u.origin,
       post_ftn_address: u.post_ftn_address || '',
-      nm_read_ids: getUserNmReadIds(u), // nm_read_ids: JSON.parse(u.nm_read_ids || '[]'), // до 18.12
-      is_admin: u.is_admin, is_demo: Boolean(u.is_demo), mod_areas: JSON.parse(u.mod_areas || '[]'), ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]')
+      is_admin: u.is_admin,
+      is_demo: Boolean(u.is_demo),
+      mod_areas: JSON.parse(u.mod_areas || '[]'),
+      ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]')
     };
-    sessions.set(token, userPayload); saveSessions();
-    res.json({ token: token, user: userPayload });
+    sessions.set(token, lightSession);
+    saveSessions();
+    res.json({ token: token, user: Object.assign({}, lightSession, { nm_read_ids: getUserNmReadIds(u) }) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
@@ -530,15 +562,32 @@ app.get('/api/me', authMiddleware, async (req, res) => {
         post_ftn_address: u.post_ftn_address || '',
         is_admin: u.is_admin,
         is_demo: Boolean(u.is_demo),
-	nm_read_ids: getUserNmReadIds(u), // nm_read_ids: JSON.parse(u.nm_read_ids || '[]'), // до 18.12
+	nm_read_ids: getUserNmReadIds(u),
         mod_areas: JSON.parse(u.mod_areas || '[]'),
         ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]'),
         settings_json: u.settings_json || {}
       });
+//      for (const [k, v] of sessions.entries()) {
+//        if (v.id === req.user.id) sessions.set(k, req.user);
+//      }
+//      if (typeof saveSessions === 'function') saveSessions();
+      const lightSession = { // 25.12
+        id: req.user.id,
+        username: req.user.username,
+        ftn_address: u.ftn_address,
+        ftn_name: u.ftn_name,
+        origin: u.origin,
+        post_ftn_address: u.post_ftn_address || '',
+        is_admin: u.is_admin,
+        is_demo: Boolean(u.is_demo),
+        mod_areas: JSON.parse(u.mod_areas || '[]'),
+        ro_areas: JSON.parse(u.ro_areas || '["701.LOCAL"]')
+      };
       for (const [k, v] of sessions.entries()) {
-        if (v.id === req.user.id) sessions.set(k, req.user);
+        if (v.id === req.user.id) sessions.set(k, lightSession);
       }
       if (typeof saveSessions === 'function') saveSessions();
+//
     }
     res.json({ user: req.user });
   } catch (e) {
@@ -626,7 +675,9 @@ replyToMsgid ? ('\x01REPLY: ' + replyToMsgid) : null,
 ].filter(Boolean).join('\r');
 const tearline = String(req.body.tearline || 'FidoCat 2.0/jNode').trim();
 const userOrigin = String(req.body.origin || req.user.origin || req.user.ftn_name).replace(/\s*\(\d+:\d+\/\d+(?:\.\d+)?\)\s*$/, '').trim();
-const cleanBody = String(bodyText || '').replace(/[\r\n]+$/, '');
+// const cleanBody = String(bodyText || '').replace(/[\r\n]+$/, '');
+if (bodyText.length > 65536) return res.status(400).json({ error: 'Текст сообщения слишком длинный' });
+const cleanBody = sanitizeFidoBody(bodyText);
 const fullText = kludges + '\r' + cleanBody + '\r\r--- ' + tearline + '\r * Origin: ' + userOrigin + ' (' + postAddr + ')\r';
 const pktBuf = buildPktBuffer({
 fromAddr: postAddr,
@@ -645,31 +696,60 @@ res.status(500).json({ error: e.message });
 }
 });
 
+// app.get('/api/sent', authMiddleware, async (req, res) => {
+//  try {
+//    const rawAddrs = [req.user.ftn_address, getPostAddr(req.user)];
+//    if (req.user.is_admin) rawAddrs.push(NODE_ADDR, NODE_ADDR + '.0');
+//    const addrs = [...new Set(rawAddrs.filter(Boolean).map(a => String(a).trim()))];
+//    const ftnName = String(req.user.ftn_name || '').trim();
+//
+//    const qEcho = await pool.query(
+//      "SELECT m.id, 'echo' AS mode, m.echoarea_id, a.name AS area_name, m.from_name, m.to_name, TRIM(m.from_ftn_addr) AS from_ftn_addr, '' AS to_address, m.date, m.subject, m.message, m.msgid " +
+//      "FROM echomail m JOIN echoarea a ON a.id = m.echoarea_id " +
+//      "WHERE TRIM(m.from_ftn_addr) = ANY($1) OR LOWER(TRIM(m.from_name)) = LOWER($2) " +
+//      "ORDER BY m.date DESC LIMIT 250",
+//      [addrs, ftnName]
+//    );
+//
+//    const qNm = await pool.query(
+//      "SELECT id, 'netmail' AS mode, 0 AS echoarea_id, 'NETMAIL' AS area_name, from_name, to_name, TRIM(from_address) AS from_ftn_addr, TRIM(to_address) AS to_address, date, subject, text AS message, '' AS msgid " +
+//      "FROM netmail " +
+//      "WHERE TRIM(from_address) = ANY($1) OR LOWER(TRIM(from_name)) = LOWER($2) " +
+//      "ORDER BY date DESC LIMIT 150",
+//      [addrs, ftnName]
+//    );
+//
+//    const combined = [...qEcho.rows, ...qNm.rows]
+//      .map(r => { let d = Number(r.date || 0); if (d > 0 && d < 1e12) d *= 1000; return Object.assign({}, r, { date: d }); }).sort((a, b) => Number(b.date || 0) - Number(a.date || 0))
+//      .slice(0, 300)
+//      .map(r => Object.assign({}, r, {
+//        from_name: fixFidoMojibake(r.from_name),
+//        to_name: fixFidoMojibake(r.to_name),
+//        subject: fixFidoMojibake(r.subject),
+//        message: fixFidoMojibake(r.message)
+//      }));
+//
+//    res.json(combined);
+//  } catch (e) { res.status(500).json({ error: e.message }); }
+//});
+
 app.get('/api/sent', authMiddleware, async (req, res) => {
   try {
     const rawAddrs = [req.user.ftn_address, getPostAddr(req.user)];
     if (req.user.is_admin) rawAddrs.push(NODE_ADDR, NODE_ADDR + '.0');
     const addrs = [...new Set(rawAddrs.filter(Boolean).map(a => String(a).trim()))];
-    const ftnName = String(req.user.ftn_name || '').trim();
 
     const qEcho = await pool.query(
       "SELECT m.id, 'echo' AS mode, m.echoarea_id, a.name AS area_name, m.from_name, m.to_name, TRIM(m.from_ftn_addr) AS from_ftn_addr, '' AS to_address, m.date, m.subject, m.message, m.msgid " +
       "FROM echomail m JOIN echoarea a ON a.id = m.echoarea_id " +
-      "WHERE TRIM(m.from_ftn_addr) = ANY($1) OR LOWER(TRIM(m.from_name)) = LOWER($2) " +
+      "WHERE TRIM(m.from_ftn_addr) = ANY($1) " +
       "ORDER BY m.date DESC LIMIT 250",
-      [addrs, ftnName]
+      [addrs]
     );
 
-    const qNm = await pool.query(
-      "SELECT id, 'netmail' AS mode, 0 AS echoarea_id, 'NETMAIL' AS area_name, from_name, to_name, TRIM(from_address) AS from_ftn_addr, TRIM(to_address) AS to_address, date, subject, text AS message, '' AS msgid " +
-      "FROM netmail " +
-      "WHERE TRIM(from_address) = ANY($1) OR LOWER(TRIM(from_name)) = LOWER($2) " +
-      "ORDER BY date DESC LIMIT 150",
-      [addrs, ftnName]
-    );
-
-    const combined = [...qEcho.rows, ...qNm.rows]
-      .map(r => { let d = Number(r.date || 0); if (d > 0 && d < 1e12) d *= 1000; return Object.assign({}, r, { date: d }); }).sort((a, b) => Number(b.date || 0) - Number(a.date || 0))
+    const combined = qEcho.rows
+      .map(r => { let d = Number(r.date || 0); if (d > 0 && d < 1e12) d *= 1000; return Object.assign({}, r, { date: d }); })
+      .sort((a, b) => Number(b.date || 0) - Number(a.date || 0))
       .slice(0, 300)
       .map(r => Object.assign({}, r, {
         from_name: fixFidoMojibake(r.from_name),
@@ -679,7 +759,7 @@ app.get('/api/sent', authMiddleware, async (req, res) => {
       }));
 
     res.json(combined);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { res.status(500).json({ error: 'Ошибка сервера' }); }
 });
 
 app.get("/api/netmail", authMiddleware, async (req, res) => {
@@ -700,6 +780,7 @@ app.get("/api/netmail", authMiddleware, async (req, res) => {
     })));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
+
 app.post('/api/netmail', authMiddleware, async (req, res) => {
 try {
 // вызов Анти-флуд (не чаще 1 нетмейла в 3 секунды)
@@ -732,7 +813,9 @@ dest.point ? ('\x01TOPT ' + dest.point) : null,
 '\x01PID: FidoCat 2.0'
 ].filter(Boolean).join('\r');
 const tearline = String(req.body.tearline || 'FidoCat 2.0/jNode').trim();
-const cleanNmBody = String(bodyText || '').replace(/[\r\n]+$/, '');
+// const cleanNmBody = String(bodyText || '').replace(/[\r\n]+$/, '');
+if (bodyText.length > 65536) return res.status(400).json({ error: 'Текст сообщения слишком длинный' });
+const cleanNmBody = sanitizeFidoBody(bodyText);
 const fullText = kludges + '\r' + cleanNmBody + '\r\r--- ' + tearline + '\r';
 const pktBuf = buildPktBuffer({
 fromAddr: postAddr,
@@ -876,17 +959,32 @@ app.post('/api/me/profile', authMiddleware, async (req, res) => {
       }
     }
 
-    const prevSettings = (req.user.settings_json && typeof req.user.settings_json === 'object') ? req.user.settings_json : {};
+//    const prevSettings = (req.user.settings_json && typeof req.user.settings_json === 'object') ? req.user.settings_json : {};
+const curDbQ = await pool.query('SELECT settings_json FROM goldweb_users WHERE id = $1', [req.user.id]);
+    const dbSettings = curDbQ.rows[0]?.settings_json;
+    const prevSettings = (dbSettings && typeof dbSettings === 'object') ? dbSettings : {};
     const incomingSettings = (req.body.settings_json && typeof req.body.settings_json === 'object') ? Object.assign({}, req.body.settings_json) : {};
     if (isDemo) delete incomingSettings.echo_names;
     const nextSettings = Object.assign({}, prevSettings, incomingSettings);
+
+//    await pool.query(
+//      'UPDATE goldweb_users SET ftn_name = $1, origin = $2, mod_areas = $3, settings_json = $4::jsonb WHERE id = $5',
+//      [ftnName, origin, JSON.stringify(modAreas), JSON.stringify(nextSettings), req.user.id]
+//    );
+//    Object.assign(req.user, { ftn_name: ftnName, origin, mod_areas: modAreas, settings_json: nextSettings });
+//    for (const [k, v] of sessions.entries()) { if (v.id === req.user.id) sessions.set(k, req.user); }
+    if (JSON.stringify(nextSettings).length > 16384) {
+      return res.status(400).json({ error: 'Превышен допустимый размер настроек профиля' });
+    }
 
     await pool.query(
       'UPDATE goldweb_users SET ftn_name = $1, origin = $2, mod_areas = $3, settings_json = $4::jsonb WHERE id = $5',
       [ftnName, origin, JSON.stringify(modAreas), JSON.stringify(nextSettings), req.user.id]
     );
-    Object.assign(req.user, { ftn_name: ftnName, origin, mod_areas: modAreas, settings_json: nextSettings });
+    Object.assign(req.user, { ftn_name: ftnName, origin, mod_areas: modAreas });
     for (const [k, v] of sessions.entries()) { if (v.id === req.user.id) sessions.set(k, req.user); }
+    req.user.settings_json = nextSettings;
+
     if (typeof saveSessions === 'function') saveSessions();
     writeAudit(req.user, 'UPDATE_PROFILE', 'name=' + ftnName + ' mod_areas=' + modAreas.length);
     res.json({ ok: true, user: req.user });
@@ -952,8 +1050,15 @@ app.post('/api/users/:id/admin', authMiddleware, async (req, res) => {
       }
     }
     const isAdmin = Boolean(req.body.is_admin);
+//    await pool.query('UPDATE goldweb_users SET is_admin = $1 WHERE id = $2', [isAdmin, targetId]);
+//    writeAudit(req.user, 'SET_ADMIN', `target_user_id=${targetId} is_admin=${isAdmin}`);
     await pool.query('UPDATE goldweb_users SET is_admin = $1 WHERE id = $2', [isAdmin, targetId]);
+    for (const [k, v] of sessions.entries()) {
+      if (v.id === targetId) v.is_admin = isAdmin;
+    }
+    if (typeof saveSessions === 'function') saveSessions();
     writeAudit(req.user, 'SET_ADMIN', `target_user_id=${targetId} is_admin=${isAdmin}`);
+
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });

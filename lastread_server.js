@@ -46,7 +46,11 @@ function getUserNmReadIds(u) {
 function registerLastReadRoutes(app, deps) {
   const { pool, authMiddleware, getPostAddr, NODE_ADDR, writeAudit } = deps;
 
+  let isFlushing = false; // 25.12 флаг
+
   async function flushPendingLastreadsToJnode(forceAll = false) {
+    if (isFlushing && !forceAll) return 0; // <--- ПРОПУСКАЕМ, ЕСЛИ УЖЕ ИДЁТ СБРОС
+    isFlushing = true;
     let flushedCount = 0;
     try {
       const now = Date.now();
@@ -84,7 +88,11 @@ function registerLastReadRoutes(app, deps) {
         );
         flushedCount++;
       }
-    } catch (e) {}
+    } catch (e) {
+    console.error('[LastRead Flush Error]:', e.message); // 25.12 ЛОГИРУЕМ В КОНСОЛЬ СЕРВЕРА
+    } finally {
+      isFlushing = false; // 25.12 СБРАСЫВАЕМ ФЛАГ В ЛЮБОМ СЛУЧАЕ
+    }
     return flushedCount;
   }
 
@@ -130,13 +138,16 @@ function registerLastReadRoutes(app, deps) {
       }));
 
     } catch (e) {
-      res.status(500).json({ error: e.message });
+//      res.status(500).json({ error: e.message });
+      console.error('[LastRead API Error]:', e.message);
+      res.status(500).json({ error: 'Ошибка сервера' });
     }
   });
 
   // 2. Обновление ластрида эхоконференции (в goldweb_lastread + сдвиг таймера сброса в jNode)
   app.post('/api/areas/:id/read', authMiddleware, async (req, res) => {
     try {
+      if (req.user.is_demo) return res.json({ ok: true }); // 25.12 защита ластридов от действий демо-пойнта
       const areaId = parseInt(req.params.id, 10);
       if (!Number.isFinite(areaId) || areaId <= 0) {
         return res.status(400).json({ error: 'Некорректный ID эхоконференции' });
@@ -180,20 +191,23 @@ function registerLastReadRoutes(app, deps) {
 
       res.json({ ok: true });
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      console.error('[LastRead API Error]:', e.message);
+      res.status(500).json({ error: 'Ошибка сервера' });
     }
   });
 
   // 3. Сохранение прочитанных писем Netmail
     app.post('/api/netmail/read', authMiddleware, async (req, res) => {
       try {
+        if (req.user.is_demo) return res.json({ ok: true, read_ids: [] }); // 25.12 защита ластридов нетмейла от действий демо-пойнта
         const ids = [...new Set(safeParseIntArray(req.body.read_ids))].slice(-500);
         const jsonStr = JSON.stringify(ids);
         await pool.query('UPDATE goldweb_users SET nm_read_ids = $1 WHERE id = $2', [jsonStr, req.user.id]);
         req.user.nm_read_ids = ids;
         res.json({ ok: true, read_ids: ids });
       } catch (e) {
-        res.status(500).json({ error: e.message });
+        console.error('[LastRead API Error]:', e.message);
+        res.status(500).json({ error: 'Ошибка сервера' });
       }
     });
 
@@ -206,7 +220,8 @@ function registerLastReadRoutes(app, deps) {
       q.rows.forEach(r => { map[r.key] = parseInt(r.value, 10) || 0; });
       res.json(map);
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      console.error('[LastRead API Error]:', e.message);
+      res.status(500).json({ error: 'Ошибка сервера' });
     }
   });
 
@@ -222,7 +237,8 @@ function registerLastReadRoutes(app, deps) {
       }
       res.json({ ok: true });
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      console.error('[LastRead API Error]:', e.message);
+      res.status(500).json({ error: 'Ошибка сервера' });
     }
   });
 
@@ -236,7 +252,8 @@ function registerLastReadRoutes(app, deps) {
       }
       res.json({ ok: true, flushed });
     } catch (e) {
-      res.status(500).json({ error: e.message });
+      console.error('[LastRead API Error]:', e.message);
+      res.status(500).json({ error: 'Ошибка сервера' });
     }
   });
 

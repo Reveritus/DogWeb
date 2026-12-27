@@ -5,6 +5,7 @@ goldweb.service
 part_*
 *.bak*
 *.log
+*.log.*
 *.sh
 *.py
 .build_state.json

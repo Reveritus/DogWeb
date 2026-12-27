@@ -1,0 +1,10 @@
+/home/fidocat2/fidocat.log /home/fidocat2/fidocat-auth.log {
+    daily
+    missingok
+    rotate 7
+    compress
+    delaycompress
+    notifempty
+    copytruncate
+    maxsize 1M
+}

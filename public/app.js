@@ -678,6 +678,7 @@ let netmailMsgs = [], showKludges = false, composeMode = 'echo', replyMsgObj = n
 
 let appIsOnline = navigator.onLine;
 
+// Зеленая/красная "точка" индикатора офлайн/онлайн
 function setAppOnlineState(online) {
   const next = Boolean(online);
   const el = document.getElementById('netStatus');
@@ -1351,7 +1352,9 @@ function renderAreas() {
         if (cachedStat) { u = Number(cachedStat.u || 0); total = Number(cachedStat.t || 0); }
       } catch (e) {}
 
+// отрисовка виртуальных эх
       const safeId = String(c.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+      const cpAttr = !isMe ? (' data-cpid="' + esc(c.id) + '"') : ''; // 25.12
       vHtml += '<div class="area-row" onclick="openCrosspostArea(\'' + String(c.id).replace(/'/g, "\\'") + '\')" style="background:rgba(92,225,230,0.06);border-bottom:1px solid var(--border);">' +
         '<div id="cpName_' + safeId + '" class="area-name" style="color:var(--cyan);' + (u ? 'font-weight:bold;' : 'font-weight:normal;') + '">[ ' + esc(c.name || 'ПАПКА') + ' ]</div>' +
         '<span id="cpBadge_' + safeId + '" class="badge ' + (u ? '' : 'zero') + '">' + (u ? (u + ' / ') : '') + total + '</span>' +
@@ -1398,7 +1401,7 @@ function renderAreas() {
     const numDt = Number(rawDt);
     const dObj = !rawDt ? null : (Number.isFinite(numDt) && numDt > 0 ? new Date(numDt < 1e12 ? numDt * 1000 : numDt) : new Date(rawDt));
     const ldt = (dObj && !isNaN(dObj.getTime())) ? dObj.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', '') : '—';
-    return '<div class="area-row" onclick="openArea(' + a.id + ')"><div style="flex:1;min-width:0;"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div class="area-name" style="' + (effUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;') + '">' + esc(a.name) + rwTag + modTag + getDeltaTag(a) + '</div><span class="badge ' + (effUnread > 0 ? '' : 'zero') + '">' + effUnread + ' / ' + (a.total_msgs || 0) + '</span></div><div class="area-desc">' + esc(a.description || '') + '</div><div class="area-desc" style="text-align:right;margin-top:2px;">Последнее: ' + ldt + '</div></div></div>';
+    return '<div class="area-row" onclick="openArea(' + a.id + ')"><div style="flex:1;min-width:0;"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div class="area-name" style="' + (effUnread > 0 ? 'font-weight:bold;' : 'font-weight:normal;') + '">' + esc(a.name) + rwTag + modTag + getDeltaTag(a) + '</div><span class="badge ' + (effUnread > 0 ? '' : 'zero') + '">' + effUnread + ' / ' + (a.total_msgs || 0) + '</span></div><div class="area-desc">' + esc(a.description || '') + '</div><div class="area-desc" style="text-align:right;margin-top:2px;">' + ldt + '</div></div></div>';
   }).join('');
 
   // Фоновый пересчёт счётчиков для [ МНЕ ] и пользовательских папок через 100 мс после отрисовки
@@ -1438,7 +1441,7 @@ function renderAreas() {
       const row = list.querySelector('.area-row[onclick*="openArea(' + lastAreaId + ')"]');
       if (row) {
         row.style.setProperty('background', 'rgba(92, 225, 230, 0.14)', 'important');
-        row.scrollIntoView({ block: 'center', behavior: 'auto' });
+//        row.scrollIntoView({ block: 'center', behavior: 'auto' }); // 25.12 не возвращаем курсор автоматом на последнюю эху
       }
     });
   }
@@ -3340,6 +3343,8 @@ async function flushOutbox() {
 }
 
 let activeOfflineScope = 'all';
+
+// Индикатор онлайн/офлайн в шапке и число сообщений офлайн/всего
 async function updateOfflineCacheBadge(scope, areaId) {
   if (scope) activeOfflineScope = scope;
   const btn = document.getElementById('btnSyncOffline');
@@ -3351,7 +3356,8 @@ async function updateOfflineCacheBadge(scope, areaId) {
         ? currentArea
         : areas.find(a => Number(a.id) === Number(areaId));
       const total = areaObj && areaObj.total_msgs != null ? Number(areaObj.total_msgs) : areaMsgs.length;
-      btn.innerHTML = 'Офлайн <span style="color:var(--cyan);font-weight:bold;">' + areaMsgs.length + '/' + total + '</span>';
+//      btn.innerHTML = 'Офлайн <span style="color:var(--cyan);font-weight:bold;">' + areaMsgs.length + '/' + total + '</span>';
+btn.innerHTML = 'Офлайн <span class="gw-cache-cur" style="color:var(--cyan);font-weight:bold;">' + areaMsgs.length + '</span><span class="gw-cache-sep" style="color:var(--cyan);font-weight:bold;">/</span><span class="gw-cache-tot" style="color:var(--cyan);font-weight:bold;">' + total + '</span>'; //25.12 делим числа офлайн/онлайн на два блока
     } else if (activeOfflineScope === 'netmail') {
       const nmMsgs = await idbGetAll('netmail');
       btn.innerHTML = 'Офлайн <span style="color:var(--cyan);font-weight:bold;">' + nmMsgs.length + '</span>';
@@ -3363,7 +3369,6 @@ async function updateOfflineCacheBadge(scope, areaId) {
   } catch (e) {}
 }
 
-
 let isAutoCaching = false;
 async function autoCacheUnreadAreas() {
   if (!navigator.onLine || !idb || isAutoCaching || !Array.isArray(areas) || !areas.length) return;
@@ -3371,7 +3376,7 @@ async function autoCacheUnreadAreas() {
   try {
     const unreadAreas = areas.filter(a => Number(a.unread_msgs || 0) > 0);
     for (const a of unreadAreas) {
-      if (!appIsOnline) break;
+     if (!appIsOnline) break;
       const cached = await idbGetByArea(Number(a.id));
       const maxCachedId = cached.length ? Number(cached[cached.length - 1].id || 0) : 0;
       const serverMaxId = Number(a.max_id || 0);
@@ -4059,18 +4064,6 @@ async function openProfile() {
   renderProfModAreas();
   renderProfCustomNames();
 }
-
-  // Синхронизируем список модераторских эх строго с [RW] (can_write !== false) и локальным кэшем
-  const rwSet = new Set((areas || []).filter(a => a.can_write !== false).map(a => String(a.name).toUpperCase()));
-  const uid = currentUser ? currentUser.id : 0;
-  let localMods = null;
-  try { localMods = JSON.parse(localStorage.getItem('gw_mod_areas_' + uid) || 'null'); } catch (e) {}
-  const baseMods = Array.isArray(localMods) ? localMods : (currentUser.mod_areas || []);
-  profSelectedMods = new Set(baseMods.map(x => String(x).toUpperCase()).filter(x => !rwSet.size || rwSet.has(x)));
-
-  profCustomNames = Object.assign({}, getEchoCustomNamesMap());
-  renderProfModAreas();
-  renderProfCustomNames();
 
 function onToggleModAreaCb(up, cb) {
   const actionTxt = cb.checked ? ('Назначить себя модератором в эхе ' + up + '?') : ('Снять права модератора в эхе ' + up + '?');
@@ -4919,3 +4912,129 @@ async function loadOlderEchoMessages() {
   document.addEventListener('scroll', onAnyScroll, { passive: true, capture: true });
 })();
 // END обработчик бесконечной прокрутки вниз для загрузки старых сообщений
+
+// Меню управления пользовательской виртуальной эхой по длинному тапу / правому клику
+async function deleteCrosspostFolderById(folderId) {
+  const folders = getCrosspostFolders();
+  const target = folders.find(f => String(f.id) === String(folderId));
+  if (!target) return;
+  if (!confirm('Удалить кросс-постную папку [' + (target.name || 'ПАПКА') + ']?')) return;
+
+  const next = folders.filter(f => String(f.id) !== String(folderId));
+  saveCrosspostFolders(next);
+
+  const uid = currentUser ? currentUser.id : 0;
+  try {
+    localStorage.removeItem('gw_cp_stat_' + uid + '_' + folderId);
+    localStorage.removeItem('gw_cp_items_' + uid + '_' + folderId);
+  } catch (e) {}
+
+  if (token && currentUser && appIsOnline) {
+    try {
+      const r = await api('/api/me/profile', {
+        method: 'POST',
+        body: JSON.stringify({ settings_json: { cp_folders: next } })
+      });
+      if (r && r.user) {
+        currentUser = r.user;
+        localStorage.setItem('gw_user', JSON.stringify(currentUser));
+      }
+    } catch (e) {}
+  }
+
+  if (typeof renderAreas === 'function') renderAreas();
+  showToast('Папка [' + (target.name || 'ПАПКА') + '] удалена');
+}
+
+async function editCrosspostFolderById(folderId) {
+  if (typeof switchTab === 'function') await switchTab('profile');
+  setTimeout(() => {
+    const body = document.getElementById('profCrossBody');
+    const arrow = document.getElementById('profCrossArrow');
+    if (body) {
+      body.classList.remove('hidden');
+      body.style.display = 'block';
+    }
+    if (arrow) arrow.textContent = '▼';
+
+    const card = document.querySelector('#cpFoldersContainer .cp-folder-card[data-id="' + CSS.escape(String(folderId)) + '"]');
+    if (card) {
+      card.style.borderColor = 'var(--gold, #f5cb5c)';
+      card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const nameInp = card.querySelector('.cp-name');
+      if (nameInp) nameInp.focus();
+    }
+  }, 120);
+}
+
+function showCpFolderActionMenu(folderId) {
+  const folders = getCrosspostFolders();
+  const target = folders.find(f => String(f.id) === String(folderId));
+  if (!target) return;
+
+  document.getElementById('gwCpActionModal')?.remove();
+  const ov = Object.assign(document.createElement('div'), {
+    id: 'gwCpActionModal',
+    style: 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,0.72);display:flex;align-items:center;justify-content:center;padding:16px;'
+  });
+  ov.innerHTML =
+    '<div style="background:#242836;border:1px solid #4c5675;border-radius:8px;padding:14px;max-width:300px;width:100%;display:flex;flex-direction:column;gap:8px;">' +
+      '<div style="color:var(--cyan);font-weight:bold;text-align:center;margin-bottom:4px;">Папка [' + esc(target.name || 'ПАПКА') + ']</div>' +
+      '<button type="button" id="gwCpEditBtn" style="padding:10px;text-align:left;">✎ Изменить фильтр</button>' +
+      '<button type="button" id="gwCpDelBtn" style="padding:10px;text-align:left;color:var(--red,#ff6b6b);">✕ Удалить папку</button>' +
+      '<button type="button" id="gwCpCancelBtn" style="padding:8px;margin-top:4px;opacity:0.8;">Отмена</button>' +
+    '</div>';
+
+  ov.onclick = e => { if (e.target === ov) ov.remove(); };
+  document.body.appendChild(ov);
+  ov.querySelector('#gwCpEditBtn').onclick = () => { ov.remove(); editCrosspostFolderById(folderId); };
+  ov.querySelector('#gwCpDelBtn').onclick = () => { ov.remove(); deleteCrosspostFolderById(folderId); };
+  ov.querySelector('#gwCpCancelBtn').onclick = () => ov.remove();
+}
+
+(function bindCpFolderLongPress() {
+  let lpTimer = null;
+  let lpTriggered = false;
+  let startX = 0, startY = 0;
+
+  document.addEventListener('touchstart', e => {
+    const row = e.target?.closest?.('.area-row[data-cpid]');
+    if (!row || e.touches.length !== 1) return;
+    const cpId = row.getAttribute('data-cpid');
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    lpTriggered = false;
+
+    lpTimer = setTimeout(() => {
+      lpTriggered = true;
+      if (navigator.vibrate) navigator.vibrate(30);
+      showCpFolderActionMenu(cpId);
+    }, 500);
+  }, { passive: true, capture: true });
+
+  document.addEventListener('touchmove', e => {
+    if (!lpTimer || e.touches.length !== 1) return;
+    if (Math.abs(e.touches[0].clientX - startX) > 10 || Math.abs(e.touches[0].clientY - startY) > 10) {
+      clearTimeout(lpTimer);
+      lpTimer = null;
+    }
+  }, { passive: true, capture: true });
+
+  document.addEventListener('touchend', e => {
+    if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; }
+    if (lpTriggered) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      lpTriggered = false;
+    }
+  }, { passive: false, capture: true });
+
+  // На десктопе то же меню открывается по правому клику мыши по папке
+  document.addEventListener('contextmenu', e => {
+    const row = e.target?.closest?.('.area-row[data-cpid]');
+    if (!row) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    showCpFolderActionMenu(row.getAttribute('data-cpid'));
+  }, true);
+})();

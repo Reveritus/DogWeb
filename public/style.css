@@ -1590,3 +1590,91 @@ header .brand #gwMobBrandArrowSvg {
     padding-bottom: 0 !important;
   }
 }
+
+/* Мобильные шаблоны: число в кэше НАД точкой статуса, общее число сообщений ПОД */
+@media (max-width: 900px), (orientation: landscape) and (max-height: 900px) and (pointer: coarse), (pointer: coarse) and (max-width: 1366px) {
+  body:not(.mob-tpl-default) #gwStatusCacheCol {
+    position: relative !important;
+    display: inline-block !important;
+    width: 34px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+    margin-left: 4px !important;
+    flex-shrink: 0 !important;
+    align-self: center !important;
+  }
+  body:not(.mob-tpl-default) #netStatus {
+    position: absolute !important;
+    left: 50% !important;
+    top: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    line-height: 1 !important;
+  }
+  body:not(.mob-tpl-default) #btnSyncOffline {
+    display: contents !important;
+  }
+  body:not(.mob-tpl-default) #btnSyncOffline > span:not(.gw-cache-tot):not(.gw-cache-sep),
+  body:not(.mob-tpl-default) #btnSyncOffline > span.gw-cache-cur {
+    position: absolute !important;
+    top: 2px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    font-size: 10px !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+  }
+  body:not(.mob-tpl-default) #btnSyncOffline > span.gw-cache-sep {
+    display: none !important;
+  }
+  body:not(.mob-tpl-default) #btnSyncOffline > span.gw-cache-tot {
+    position: absolute !important;
+    bottom: 2px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    font-size: 10px !important;
+    line-height: 1 !important;
+    color: var(--muted, #7f94cc) !important;
+    white-space: nowrap !important;
+  }
+}
+
+/* Мобильная адаптация раздела ToDo: запрет горизонтального скролла и нормальная высота полей ввода */
+@media (max-width: 860px) {
+  #todoView,
+  #todoView .card,
+  .todo-form-grid,
+  .todo-grid-row,
+  .todo-grid-row.todo-admin-cols {
+    max-width: 100% !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    overflow-x: hidden !important;
+    box-sizing: border-box !important;
+  }
+
+  .todo-form-grid {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+
+  .todo-form-grid textarea,
+  #todoView textarea {
+    width: 100% !important;
+    min-width: 0 !important;
+    min-height: 76px !important;
+    height: auto !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Запрещаем длинным строкам и ссылкам распирать ячейки за пределы экрана */
+  .todo-grid-row .todo-cell {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+  }
+}

@@ -1,0 +1,3 @@
+[Definition]
+failregex = ^\S+ \[AUTH_FAIL\] ip=<HOST> user=.*$
+ignoreregex =
